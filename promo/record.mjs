@@ -256,10 +256,16 @@ async function flyTo(which) {
   await hold(0.4);
   await tap(row);
   await hold(0.6);
-  await tap('button.sw-holders:not(.sw-play-btn)'); // the list away
-  await hold(0.4);
-  await tryTap('.sw-card:not([hidden]) .sw-x');    // the card away: the camera stays at the web
+  await hold(0.6);
+  // On a phone the list covers the whole screen (and its Holders button), so the list and the
+  // card are put away directly; the camera stays at the web.
+  await page.evaluate(() => {
+    const side = document.querySelector('.sw-side');
+    if (side && !side.hidden) document.querySelector('button.sw-holders:not(.sw-play-btn)')?.click();
+    document.querySelector('.sw-card:not([hidden]) .sw-x')?.click();
+  });
   await hold(1.8);                                  // the end of the flight
+  if (await page.locator(SIDE).count()) console.log('record: the list is still open');
   return true;
 }
 async function zoom(dy, s) { const m = await mapMid(); await scroll(m.x, m.y, dy, s); }
@@ -284,7 +290,7 @@ async function web() {
   await hold(3.0); // the webs spin themselves into place
   // dive into the cluster (a deep zoom), turning it on the way
   mark('dive');
-  await zoom(-2600, 2.4);
+  await zoom(-4500, 2.4);
   await drag(W * 0.12, H * 0.82, W * 0.6, H * 0.78, 1.6); // low on the screen, clear of the silk
   await hold(1.0);
   // a big holder: flown to, tapped (its ties light up), then pulled back to see them all lit
@@ -341,7 +347,8 @@ async function web() {
   await hold(1.4);
   // out to the whole map, turning slowly
   mark('end');
-  await tryTap('.sw-card:not([hidden]) .sw-x');
+  await page.evaluate(() => { const side = document.querySelector('.sw-side'); if (side && !side.hidden) document.querySelector('button.sw-holders:not(.sw-play-btn)')?.click(); document.querySelector('.sw-card:not([hidden]) .sw-x')?.click(); });
+  await hold(0.6);
   await zoom(2000, 2.0);
   await drag(W * 0.8, H * 0.8, W * 0.3, H * 0.78, 2.0);
   await hold(1.6);
