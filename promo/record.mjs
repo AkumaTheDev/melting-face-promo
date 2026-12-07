@@ -121,6 +121,8 @@ const loadedTest = (need) => {
   for (let n; (n = w.nextNode());) if (/loading|reading the chain|fetching/i.test(n.nodeValue) && vis(n.parentElement)) return false;
   for (const img of document.images) if (vis(img) && !(img.complete && img.naturalWidth > 0)) return false;
   if (need && !document.querySelector(need)) return false;
+  // collection stats (volume, owners) still showing a dash: not in yet
+  for (const st of document.querySelectorAll('.stat')) if (vis(st) && /volume|owners/i.test(st.querySelector('dt')?.textContent || '') && /^[—…]/.test((st.querySelector('dd')?.textContent || '').trim())) return false;
   return !document.querySelector('.skeleton:not([hidden]), .skel:not([hidden]), .shimmer:not([hidden])');
 };
 const ready = (need, ms = 240000) => offCamera(loadedTest, ms, need, 800);
@@ -156,13 +158,13 @@ async function typeText(text) { for (const ch of text) { await page.keyboard.typ
 async function typeInto(locator, text) { await tap(locator); await hold(0.15); await typeText(text); await hold(0.3); }
 
 // A drag (a finger across the screen), eased, one step per frame.
-async function drag(x0, y0, x1, y1, s = 1.2) {
+async function drag(x0, y0, x1, y1, s = 1.2, button = 'left') {
   await moveTo(x0, y0, 0.35);
   log.taps.push({ t: frame / FPS, x: x0 / W, y: y0 / H, swipe: true });
-  await page.mouse.down();
+  await page.mouse.down({ button });
   const n = Math.round(s * FPS);
   for (let i = 1; i <= n; i++) { const k = ease(i / n); cur.x = x0 + (x1 - x0) * k; cur.y = y0 + (y1 - y0) * k; await page.mouse.move(cur.x, cur.y); await shoot(); }
-  await page.mouse.up();
+  await page.mouse.up({ button });
 }
 
 // The Memecoin Maker: the board, a coin made (never launched), a live coin.
@@ -272,6 +274,28 @@ async function flyTo(which) {
   return true;
 }
 async function zoom(dy, s) { const m = await mapMid(); await scroll(m.x, m.y, dy, s); }
+// Where Spiderwebs has put its name tags this frame: the first translate() of each tag is its
+// web's point on screen. lit: the tags of a lit web and the wallets tied to it (else the big labels).
+const tagPts = (lit) => page.evaluate((lit) => {
+  const box = document.querySelector('.sw-labels'); if (!box) return [];
+  const r = box.parentElement.getBoundingClientRect();
+  return [...box.querySelectorAll(lit ? '.sw-label.tag' : '.sw-label:not(.tag)')].map((el) => {
+    const m = /translate\(([-\d.]+)px,\s*([-\d.]+)px\)/.exec(el.style.transform);
+    return m && el.style.opacity !== '0' ? { x: r.left + Number(m[1]), y: r.top + Number(m[2]), me: el.classList.contains('me'), text: el.textContent } : null;
+  }).filter(Boolean);
+}, lit);
+const inView = (p) => p && p.x > 40 && p.x < W - 40 && p.y > 200 && p.y < H - 150;
+// Slide the map (two-finger pan, here the right button) so the point lands in the middle.
+async function centre(p, s = 1.8) { const m = await mapMid(); if (Math.hypot(p.x - m.x, p.y - m.y) > 12) await drag(p.x, p.y, m.x, m.y, s, 'right'); await hold(0.3); }
+// Light a web: bring it to the middle slowly, tap it, and let its ties and pulses show.
+async function light(p, watch = 2.6) { await centre(p); const m = await mapMid(); await tapAt(m.x, m.y); await hold(watch); }
+// The next wallet along the path: a tied wallet's tag on screen, not the lit one, not one seen yet.
+async function nextOnPath(seen) {
+  const tags = (await tagPts(true)).filter((t) => !t.me && inView(t) && !seen.has(t.text));
+  const m = await mapMid();
+  tags.sort((a, b) => Math.hypot(a.x - m.x, a.y - m.y) - Math.hypot(b.x - m.x, b.y - m.y));
+  return tags[Math.min(1, tags.length - 1)] || null; // the second nearest: a real hop, not a neighbour
+}
 async function web() {
   await page.goto(`${SITE}/market/?c=web`, { waitUntil: 'domcontentloaded' });
   await offCamera(() => !!document.querySelector('.sw-input') && !document.body.classList.contains('booting'));
@@ -289,79 +313,86 @@ async function web() {
   // Off camera until the map exists, then straight back on: its build-up is filmed.
   await offCamera(() => { const b = document.querySelector('button.sw-holders:not(.sw-play-btn)'); const l = document.querySelector('.sw-loader'); return !!b && !b.hidden && (!l || l.hidden); }, 900000, undefined, 0);
   await ready();
+  // The map from above (its own face-on view): the webs spin into place, then a slow zoom in.
   mark('map');
-  await hold(3.0); // the webs spin themselves into place
-  // dive into the cluster (a deep zoom), turning it on the way
-  mark('dive');
-  await zoom(-4500, 2.4);
-  await drag(W * 0.12, H * 0.82, W * 0.6, H * 0.78, 1.6); // low on the screen, clear of the silk
+  await hold(3.4);
+  await zoom(-1800, 4.0); // in close, still from above
   await hold(1.0);
-  // a big holder: flown to, tapped (its ties light up), then pulled back to see them all lit
+  // Tap a big web: its ties light up and pulses run along them the way the coins went.
   mark('lit');
-  if (await flyTo(1)) {
-    const m = await mapMid();
-    await tapAt(m.x, m.y);
-    await hold(1.6);
-    await zoom(1400, 2.6); // out slowly: the lit silk reaching out to the wallets it's tied to
-    await hold(1.6);
-    await drag(W * 0.15, H * 0.8, W * 0.55, H * 0.76, 1.6);
-    await hold(1.0);
+  const seen = new Set();
+  const bigs = (await tagPts(false)).filter((t) => inView(t) && /%$/.test(t.text) && !/Dust|Dead|Creator/.test(t.text));
+  const m0 = await mapMid();
+  bigs.sort((a, b) => Math.hypot(a.x - m0.x, a.y - m0.y) - Math.hypot(b.x - m0.x, b.y - m0.y));
+  if (bigs[0]) { seen.add(bigs[0].text); await light(bigs[0], 2.8); }
+  else { await tapAt(m0.x, m0.y); await hold(2.8); }
+  // In slowly on the pulses running along its ties, then back out to see where they all go.
+  mark('flow');
+  await zoom(-1100, 3.6);
+  await hold(2.8);
+  await zoom(600, 3.0); // out a little: its ties reaching the next wallets, still close
+  await hold(1.0);
+  // Follow the coins: tap a wallet it's tied to, then one tied to that.
+  mark('path');
+  for (let hop = 0; hop < 3; hop++) {
+    const next = await nextOnPath(seen);
+    if (!next) { console.log('record: no next wallet on the path', hop); break; }
+    seen.add(next.text);
+    await light(next, 2.6);
+    if (hop === 1) { await zoom(-700, 2.8); await hold(2.0); await zoom(600, 2.6); await hold(0.6); }
   }
-  // the creator's egg: tapped until it cracks open and hatches
+  // the creator's egg: flown to, tapped until it cracks open and hatches
   mark('egg');
+  await page.evaluate(() => document.querySelector('.sw-card:not([hidden]) .sw-x')?.click());
   if (await flyTo('creator')) {
-    await zoom(-500, 0.8);
-    await hold(0.6);
+    await zoom(-400, 1.6);
+    await hold(0.8);
     const m = await mapMid();
-    for (let k = 0; k < 9; k++) { await tapAt(m.x + (k % 2 ? 3 : -3), m.y); await hold(k < 6 ? 0.3 : 0.7); }
-    await hold(3.0); // the hatch
-  }
-  // the dead wallet: the burning skull
-  mark('dead');
-  if (await flyTo('dead')) {
-    await zoom(-400, 0.8);
-    await hold(1.4);
-    await drag(W * 0.15, H * 0.82, W * 0.7, H * 0.8, 2.2); // round the skull
-    await hold(1.2);
+    for (let k = 0; k < 9; k++) { await tapAt(m.x + (k % 2 ? 3 : -3), m.y); await hold(k < 6 ? 0.35 : 0.8); }
+    await hold(2.4); // the hatch
+    await tapAt(m.x + 34, m.y + 30); // beside the snake: its web lights up round it
+    await hold(3.2);
   }
   // pull the silk apart and watch it rebuild
   mark('pull');
   if (await flyTo(0)) {
+    await zoom(-500, 1.8);
     const m = await mapMid();
-    await drag(m.x + 6, m.y + 6, Math.min(W - 24, m.x + 150), Math.min(H - 130, m.y + 220), 1.3);
+    await tapAt(m.x, m.y); // lit, so the torn silk glows
+    await hold(1.2);
+    await drag(m.x + 6, m.y + 6, Math.min(W - 24, m.x + 140), Math.min(H - 130, m.y + 200), 1.6);
     await hold(0.5);
-    await drag(m.x - 6, m.y - 4, Math.max(24, m.x - 150), Math.max(170, m.y - 190), 1.2);
-    await hold(0.5);
-    await drag(m.x + 4, m.y - 6, Math.min(W - 24, m.x + 160), Math.max(170, m.y - 150), 1.0);
+    await drag(m.x - 6, m.y - 4, Math.max(24, m.x - 140), Math.max(170, m.y - 170), 1.5);
     await hold(4.5); // the silk spins itself back
   }
   // the holders: ranks, bundles, PnL
   mark('holders');
   await tap('button.sw-holders:not(.sw-play-btn)');
   await hold(1.6);
-  await scroll(W * 0.6, H * 0.6, 260, 1.0);
+  await scroll(W * 0.6, H * 0.6, 260, 1.2);
   await hold(0.8);
   mark('card');
   if (!(await tryTap(`${SIDE} button.sw-row >> nth=2`))) await tryTap(`${SIDE} button.sw-row >> nth=0`);
   await hold(0.3);
   await ready();
   await hold(2.3);
-  await scroll(W * 0.5, H * 0.78, 260, 1.0);
+  await scroll(W * 0.5, H * 0.78, 260, 1.2);
   await hold(1.4);
-  // out to the whole map, turning slowly
+  // back up to the whole map from above, slowly
   mark('end');
   await page.evaluate(() => { const side = document.querySelector('.sw-side'); if (side && !side.hidden) document.querySelector('button.sw-holders:not(.sw-play-btn)')?.click(); document.querySelector('.sw-card:not([hidden]) .sw-x')?.click(); });
   await hold(0.6);
-  await zoom(2000, 2.0);
-  await drag(W * 0.8, H * 0.8, W * 0.3, H * 0.78, 2.0);
-  await hold(1.6);
+  await zoom(2400, 3.6);
+  await hold(2.0);
 }
 
 // The NFT market on Schizodio: the collection, listings, a holo card flipped to its traits, activity.
 async function nft() {
   await page.goto(`${SITE}/market/?c=schizodio`, { waitUntil: 'domcontentloaded' });
   await offCamera(() => document.querySelectorAll('#grid .nft').length > 6 && !document.body.classList.contains('booting') && document.getElementById('boot')?.offsetParent == null);
-  await ready('#grid .nft .pr:not(.none)'); // the listings are in
+  await page.evaluate(() => document.getElementById('stats')?.scrollIntoView({ block: 'center' }));
+  await ready('#grid .nft .pr:not(.none)', 420000); // the listings and the volume are in
+  await page.evaluate(() => scrollTo(0, 0));
   mark('board');
   await hold(1.4);
   await moveTo(W * 0.5, H * 0.7, 0.6);
@@ -379,7 +410,7 @@ async function nft() {
   await hold(0.6);
   mark('item');
   await tap('#grid button.nft >> nth=1');
-  await hold(0.3);
+  await hold(0.05);
   await ready(); // the price, owner and traits, not "Loading…"
   await hold(0.9);
   // tilt the card with a finger
@@ -393,10 +424,14 @@ async function nft() {
   await scroll(W * 0.5, H * 0.7, 380, 1.1);
   await hold(1.0);
   await page.keyboard.press('Escape').catch(() => {});
+  await hold(0.4);
+  // the sheet covers the screen, so a tap can't reach its backdrop: close it the way a backdrop tap does
+  await page.evaluate(() => { const b = document.getElementById('sheetBack'); if (b && !b.hidden) b.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
   await hold(0.6);
-  if (await page.locator('#sheetBack').isVisible().catch(() => false)) { await tapAt(W * 0.5, 30); await hold(0.6); }
   mark('activity');
-  await tryTap('button.view[data-view="activity"]');
+  await page.evaluate(() => document.querySelector('button.view[data-view="activity"]')?.scrollIntoView({ block: 'center' }));
+  await hold(0.2);
+  if (!(await tryTap('button.view[data-view="activity"]'))) console.log('record: no Activity button');
   await hold(0.3);
   await ready();
   await hold(1.3);
