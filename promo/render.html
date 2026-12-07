@@ -245,9 +245,14 @@ const DEMOS = {
     captions: (at, rec) => [
       { from: at('search', 0.3) + 0.2, kicker: 'MELTING FACE · SPIDERWEBS', title: ['Who really', '*holds it?*'], sub: 'Type any Starknet coin or NFT collection. Here: $SCHIZODIO.', side: 'right' },
       { from: at('scan', 5), kicker: 'STRAIGHT FROM THE CHAIN', title: ['Every', '*transfer.*'], sub: 'Spiderwebs reads the whole history itself, transfer by transfer — no third party.', side: 'left' },
-      { from: at('map', 9), kicker: 'EVERY HOLDER A WEB', title: ['Holders as', '*spider webs.*'], sub: 'The bigger the web, the bigger the bag. Wallets that sent it to each other are joined by silk in one colour.', side: 'right' },
-      { from: at('holders', 15), kicker: 'CLUSTERS & BUNDLES', title: ['Spot the', '*bundles.*'], sub: 'Tied wallets share a colour. Bundles and dust spammers are flagged.', side: 'left' },
-      { from: at('card', 19), kicker: 'PNL FOR EVERY WALLET', title: ["Who's up.", "*Who's down.*"], sub: "Every holder's USD value, average buy price and profit or loss — and who they're tied to.", side: 'right' },
+      { from: at('map', 9), kicker: 'EVERY HOLDER A WEB', title: ['Holders as', '*spider webs.*'], sub: 'The bigger the web, the bigger the bag. Wallets that sent it to each other are joined by silk.', side: 'right', shot: CLOSE[0] },
+      { from: at('dive', 12), kicker: 'FLY THROUGH IT', title: ['Turn it.', '*Dive in.*'], sub: 'Spin the whole map, pinch right into any cluster.', side: 'left', shot: CLOSE[1] },
+      { from: at('lit', 16), kicker: 'EVERY CONNECTION', title: ['Tap a web.', '*Light its ties.*'], sub: 'Every wallet it traded with lights up in silk, with names.', side: 'right', shot: CLOSE[2] },
+      { from: at('egg', 22), kicker: 'THE CREATOR', title: ['Find the dev.', '*Hatch the egg.*'], sub: "The wallet that made the coin sits in an egg. Keep tapping.", side: 'left', shot: CLOSE[3] },
+      { from: at('dead', 28), kicker: 'BURNED FOR GOOD', title: ['Dead wallets', '*burn.*'], sub: 'Burn addresses get a skull: coins sent there are gone forever.', side: 'right', shot: CLOSE[4] },
+      { from: at('pull', 33), kicker: 'PLAY WITH IT', title: ['Pull it apart.', '*It rebuilds.*'], sub: 'Grab the silk and rip it — the webs spin themselves back.', side: 'left', shot: CLOSE[5] },
+      { from: at('holders', 40), kicker: 'CLUSTERS & BUNDLES', title: ['Spot the', '*bundles.*'], sub: 'Tied wallets share a colour. Bundles and dust spammers are flagged.', side: 'right' },
+      { from: at('card', 44), kicker: 'PNL FOR EVERY WALLET', title: ["Who's up.", "*Who's down.*"], sub: "Every holder's USD value, average buy price and profit or loss — and who they're tied to.", side: 'left' },
     ],
     free: { kicker: 'FREE ON SCHIZOD.IO', title: ['Map any coin', '*before you buy.*'], sub: 'Starknet coins and NFT collections, read straight from the chain.' },
   },
@@ -453,10 +458,19 @@ const SHOTS = [
   [[5.4, -0.12, 0.1, 0.03], [4.65, 0.0, 0.04, 0.05]],   // fees: a push in
   [[5.2, 0.16, -0.05, 0.0], [4.6, 0.02, 0.05, 0.03]], // live coin: a push in, swinging round
 ];
+// Spiderwebs' map scenes: in close on the middle of the screen, where the webs are.
+const CLOSE = [
+  [[4.75, 0.05, 0.02, 0.0], [4.18, 0.0, 0.0, 0.02]],
+  [[4.18, -0.04, 0.0, 0.03], [4.04, 0.03, -0.01, 0.0]],
+  [[4.06, 0.05, 0.0, 0.0], [4.12, -0.03, 0.01, 0.03]],
+  [[4.14, -0.05, -0.02, 0.0], [4.00, 0.02, 0.0, 0.02]],
+  [[4.06, 0.06, 0.02, 0.03], [4.02, -0.03, -0.01, 0.0]],
+  [[4.10, -0.05, 0.0, 0.0], [4.04, 0.04, 0.01, 0.03]],
+];
 const mix4 = (a, b, k) => a.map((v, j) => lerp(v, b[j], k));
 function shotAt(t) {
   const n = captions.length;
-  const path = (j, tt) => { const c = captions[j], s0 = c.from - 0.6, s1 = j + 1 < n ? captions[j + 1].from - 0.6 : T.recEnd; return mix4(SHOTS[j % SHOTS.length][0], SHOTS[j % SHOTS.length][1], eInOut((tt - s0) / (s1 - s0))); };
+  const path = (j, tt) => { const c = captions[j], s0 = c.from - 0.6, s1 = j + 1 < n ? captions[j + 1].from - 0.6 : T.recEnd; const sh = c.shot || SHOTS[j % SHOTS.length]; return mix4(sh[0], sh[1], eInOut((tt - s0) / (s1 - s0))); };
   const intro = [5.9, 0.3, 0.0, 0.0];
   let j = -1; for (let k = 0; k < n; k++) if (t >= captions[k].from - 0.6) j = k;
   if (j < 0) { const first = SHOTS[0][0]; return mix4(intro, first, eInOut((t - 3.95) / (captions[0].from - 0.6 - 3.95))); }
