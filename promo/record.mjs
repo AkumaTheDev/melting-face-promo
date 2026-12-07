@@ -101,6 +101,18 @@ async function offCamera(test, ms = 120000, arg, settle = 1200) {
   console.log('record: on camera', ((Date.now() - T0) / 1000).toFixed(0), 's in');
   last = Date.now();
 }
+// Everything on screen loaded: no visible "Loading…" text anywhere, every visible picture in,
+// and (need) a selector that only exists once the chain data is there. Waited for off camera, so
+// a video never films a half-loaded page.
+const loadedTest = (need) => {
+  const vis = (el) => { if (!el || el.offsetParent === null && getComputedStyle(el).position !== 'fixed') return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth; };
+  const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n; (n = w.nextNode());) if (/loading|reading the chain|fetching/i.test(n.nodeValue) && vis(n.parentElement)) return false;
+  for (const img of document.images) if (vis(img) && !(img.complete && img.naturalWidth > 0)) return false;
+  if (need && !document.querySelector(need)) return false;
+  return !document.querySelector('.skeleton:not([hidden]), .skel:not([hidden]), .shimmer:not([hidden])');
+};
+const ready = (need, ms = 240000) => offCamera(loadedTest, ms, need, 800);
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 async function moveTo(x, y, s = 0.55) {
   const x0 = cur.x, y0 = cur.y, n = Math.hypot(x - x0, y - y0) < 4 ? 0 : Math.round(s * FPS); // already there: no move
@@ -147,6 +159,7 @@ async function maker() {
   // Scene 1: the Memecoin Maker board.
   await page.goto(`${SITE}/market/?c=coins`, { waitUntil: 'domcontentloaded' });
   await offCamera(() => !!document.querySelector('.cn-card') && !document.body.classList.contains('booting'));
+  await ready();
   mark('board');
   await hold(1.2);
   await moveTo(W * 0.5, H * 0.72, 0.6);
@@ -194,6 +207,7 @@ async function maker() {
   await page.goto(`${SITE}/market/?c=coins&coin=${MELTY}`, { waitUntil: 'domcontentloaded' });
   cur.shown = 0;
   await offCamera(() => !/Loading coin/.test(document.body.innerText) && /MELTY/.test(document.body.innerText) && !document.body.classList.contains('booting'));
+  await ready();
   mark('coin');
   await hold(1.4);
   await scroll(W * 0.5, H * 0.7, 300, 1.1);
@@ -257,6 +271,7 @@ async function web() {
   await hold(2.4); // the chain being read
   // Off camera until the map exists, then straight back on: its build-up is filmed.
   await offCamera(() => { const b = document.querySelector('button.sw-holders:not(.sw-play-btn)'); const l = document.querySelector('.sw-loader'); return !!b && !b.hidden && (!l || l.hidden); }, 900000, undefined, 0);
+  await ready();
   mark('map');
   await hold(3.0); // the webs spin themselves into place
   // dive into the cluster (a deep zoom), turning it on the way
@@ -311,7 +326,9 @@ async function web() {
   await hold(0.8);
   mark('card');
   if (!(await tryTap(`${SIDE} button.sw-row >> nth=2`))) await tryTap(`${SIDE} button.sw-row >> nth=0`);
-  await hold(2.6);
+  await hold(0.3);
+  await ready();
+  await hold(2.3);
   await scroll(W * 0.5, H * 0.78, 260, 1.0);
   await hold(1.4);
   // out to the whole map, turning slowly
@@ -326,6 +343,7 @@ async function web() {
 async function nft() {
   await page.goto(`${SITE}/market/?c=schizodio`, { waitUntil: 'domcontentloaded' });
   await offCamera(() => document.querySelectorAll('#grid .nft').length > 6 && !document.body.classList.contains('booting') && document.getElementById('boot')?.offsetParent == null);
+  await ready('#grid .nft .pr:not(.none)'); // the listings are in
   mark('board');
   await hold(1.4);
   await moveTo(W * 0.5, H * 0.7, 0.6);
@@ -335,13 +353,17 @@ async function nft() {
   await hold(0.6);
   mark('listed');
   await tryTap('button.view[data-view="listed"]');
-  await hold(1.4);
+  await hold(0.3);
+  await ready('#grid .nft .pr:not(.none)');
+  await hold(1.1);
   if (!(await page.locator('#grid button.nft').count())) { await tryTap('button.view[data-view="all"]'); await hold(0.8); }
   await scroll(W * 0.5, H * 0.7, 260, 1.0);
   await hold(0.6);
   mark('item');
   await tap('#grid button.nft >> nth=1');
-  await hold(1.2);
+  await hold(0.3);
+  await ready(); // the price, owner and traits, not "Loading…"
+  await hold(0.9);
   // tilt the card with a finger
   await drag(W * 0.35, H * 0.35, W * 0.65, H * 0.45, 1.0);
   await hold(0.5);
@@ -357,7 +379,9 @@ async function nft() {
   if (await page.locator('#sheetBack').isVisible().catch(() => false)) { await tapAt(W * 0.5, 30); await hold(0.6); }
   mark('activity');
   await tryTap('button.view[data-view="activity"]');
-  await hold(1.6);
+  await hold(0.3);
+  await ready();
+  await hold(1.3);
   await scroll(W * 0.5, H * 0.7, 300, 1.0);
   await hold(2.0);
 }
