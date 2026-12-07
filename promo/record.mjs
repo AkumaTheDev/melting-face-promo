@@ -88,13 +88,13 @@ async function shoot() {
 const hold = async (s) => { for (let i = 0, n = Math.round(s * FPS); i < n; i++) await shoot(); };
 // Waits off camera (a page loading): the clock runs, nothing is recorded.
 let clockOn = false;
-async function offCamera(test, ms = 120000, arg) {
+async function offCamera(test, ms = 120000, arg, settle = 1200) {
   console.log('record: waiting off camera', ((Date.now() - T0) / 1000).toFixed(0), 's in');
   await cdp.send('Animation.setPlaybackRate', { playbackRate: 1 }); rate = 1;
   if (clockOn) await page.clock.resume();
   const end = Date.now() + ms;
   while (Date.now() < end && !(await page.evaluate(test, arg).catch(() => false))) await sleep(250);
-  await sleep(1200);
+  await sleep(settle);
   // The site loads on real time; only now is its clock frozen and stepped frame by frame.
   if (!clockOn) { await page.clock.install(); clockOn = true; }
   await page.clock.pauseAt(Date.now() + 50);
@@ -103,7 +103,7 @@ async function offCamera(test, ms = 120000, arg) {
 }
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 async function moveTo(x, y, s = 0.55) {
-  const x0 = cur.x, y0 = cur.y, n = Math.round(s * FPS);
+  const x0 = cur.x, y0 = cur.y, n = Math.hypot(x - x0, y - y0) < 4 ? 0 : Math.round(s * FPS); // already there: no move
   for (let i = 1; i <= n; i++) { const k = ease(i / n); cur.x = x0 + (x - x0) * k; cur.y = y0 + (y - y0) * k; cur.shown = Math.min(1, cur.shown + 0.12); await page.mouse.move(cur.x, cur.y); await shoot(); }
 }
 async function tapAt(x, y) {
@@ -202,42 +202,96 @@ async function maker() {
   await hold(1.5);
 }
 
-// Spiderwebs on SCHIZODIO: the search, the chain read, the map turned and zoomed, the holders, one wallet.
+// Spiderwebs on SCHIZODIO: the search, the chain read, the map building itself, turned and zoomed,
+// a web tapped (its ties light up), the creator's egg tapped until it hatches, the dead wallet's
+// skull, the silk pulled apart and mending, the holders.
 const SCHIZODIO = '0x00acc2fa3bb7f6a6726c14d9e142d51fe3984dbfa32b5907e1e76425177875e2';
+// Where a labelled web is on screen right now: Spiderwebs moves each label onto its web every
+// frame (translate(x, y) is the web's projected centre), so the label says where to tap.
+const webAt = (re) => page.evaluate((src) => {
+  const re = new RegExp(src);
+  for (const el of document.querySelectorAll('.sw-labels .sw-label:not(.tag)')) {
+    if (!re.test(el.textContent)) continue;
+    const m = /translate\(([-\d.]+)px,\s*([-\d.]+)px\)/.exec(el.style.transform), r = el.parentElement.getBoundingClientRect();
+    if (m) return { x: r.left + Number(m[1]), y: r.top + Number(m[2]), dead: /Dead wallet/.test(el.textContent) };
+  }
+  return null;
+}, re.source);
+const onScreen = (p) => p && p.x > 20 && p.x < W - 20 && p.y > 150 && p.y < H - 120;
+async function closeCard() { await tryTap('.sw-card:not([hidden]) .sw-x'); await hold(0.5); }
 async function web() {
   await page.goto(`${SITE}/market/?c=web`, { waitUntil: 'domcontentloaded' });
   await offCamera(() => !!document.querySelector('.sw-input') && !document.body.classList.contains('booting'));
   mark('search');
-  await hold(1.0);
+  await hold(0.8);
   await typeInto('.sw-input', 'SCHIZODIO');
-  await hold(1.8); // the suggestions
+  await hold(1.6); // the suggestions
   // the coin, not the NFT collection of the same name
   if (!(await tryTap('.sw-sugg .find-row:has(small:has-text("$SCHIZODIO"))'))) {
     await page.fill('.sw-input', SCHIZODIO).catch(() => {});
     await tap('.sw-go');
   }
   mark('scan');
-  await hold(2.6); // the chain being read
-  await offCamera(() => { const b = document.querySelector('button.sw-holders:not(.sw-play-btn)'); const l = document.querySelector('.sw-loader'); return !!b && !b.hidden && (!l || l.hidden); }, 900000);
+  await hold(2.4); // the chain being read
+  // Off camera until the map exists, then straight back on: its build-up is filmed.
+  await offCamera(() => { const b = document.querySelector('button.sw-holders:not(.sw-play-btn)'); const l = document.querySelector('.sw-loader'); return !!b && !b.hidden && (!l || l.hidden); }, 900000, undefined, 0);
   mark('map');
-  await hold(1.8);
-  await drag(W * 0.25, H * 0.6, W * 0.8, H * 0.52, 1.6); // turn the map
+  await hold(3.2); // the webs spin themselves into place
+  // turn the whole map, then in close and back out
+  mark('move');
+  await drag(W * 0.2, H * 0.62, W * 0.82, H * 0.5, 1.8);
+  await hold(0.5);
+  await scroll(W * 0.5, H * 0.5, -700, 1.4);
   await hold(0.8);
-  await scroll(W * 0.5, H * 0.5, -500, 1.2); // in close
-  await hold(1.2);
-  await drag(W * 0.75, H * 0.45, W * 0.3, H * 0.55, 1.4);
-  await hold(0.8);
+  await scroll(W * 0.5, H * 0.5, 500, 1.2);
+  await hold(0.5);
+  // a big holder's web: its ties to other wallets light up
+  mark('lit');
+  const big = await webAt(/^\d+(\.\d+)?%$/);
+  if (onScreen(big)) { await tapAt(big.x, big.y); await hold(3.0); await closeCard(); }
+  // the creator: its label flies the camera to its web, then the egg is tapped until it hatches
+  mark('egg');
+  if (await tryTap('.sw-label:has-text("Creator")')) {
+    await hold(2.2); // the flight to its web
+    await closeCard();
+    for (let k = 0; k < 9; k++) {
+      const egg = await webAt(/^Creator/);
+      if (!onScreen(egg)) break;
+      await tapAt(egg.x, egg.y);
+      await hold(k < 6 ? 0.25 : 0.6);
+    }
+    await hold(2.4); // the hatch
+  }
+  // the dead wallet: the fire skull (its label sits just under it)
+  mark('dead');
+  await scroll(W * 0.5, H * 0.5, 600, 1.0); // back out to find it
+  await hold(0.5);
+  const dead = await webAt(/^Dead wallet/);
+  if (onScreen(dead)) { await tapAt(dead.x, dead.y - 26); await hold(3.0); await closeCard(); }
+  // pull the silk: grab near a web, drag hard so threads snap, let go, and watch it mend
+  mark('pull');
+  const w2 = (await webAt(/^\d+(\.\d+)?%$/)) || { x: W * 0.5, y: H * 0.5 };
+  if (onScreen(w2)) {
+    await drag(w2.x + 10, w2.y + 10, Math.min(W - 30, w2.x + 170), Math.min(H - 140, w2.y + 230), 1.6);
+    await hold(0.6);
+    await drag(w2.x - 12, w2.y - 8, Math.max(30, w2.x - 170), Math.max(170, w2.y - 200), 1.4);
+    await hold(4.0); // the silk spins itself back
+  }
+  // the holders: ranks, bundles, PnL
   mark('holders');
   await tap('button.sw-holders:not(.sw-play-btn)');
-  await hold(1.8);
-  await scroll(W * 0.6, H * 0.6, 220, 0.9);
+  await hold(1.6);
+  await scroll(W * 0.6, H * 0.6, 260, 1.0);
   await hold(0.8);
   mark('card');
   if (!(await tryTap('.sw-side button.sw-row >> nth=2'))) await tryTap('.sw-side button.sw-row >> nth=0');
-  await hold(2.8); // the camera flies to its web, the card opens
+  await hold(2.6);
   await scroll(W * 0.5, H * 0.78, 260, 1.0);
   await hold(1.6);
-  await scroll(W * 0.5, H * 0.78, 260, 1.0);
+  // the whole map once more, turning slowly
+  mark('end');
+  await closeCard();
+  await drag(W * 0.75, H * 0.55, W * 0.3, H * 0.5, 2.0);
   await hold(2.0);
 }
 
