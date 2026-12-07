@@ -91,15 +91,21 @@ let clockOn = false;
 async function offCamera(test, ms = 120000, arg, settle = 1200) {
   console.log('record: waiting off camera', ((Date.now() - T0) / 1000).toFixed(0), 's in');
   await cdp.send('Animation.setPlaybackRate', { playbackRate: 1 }); rate = 1;
-  if (clockOn) await page.clock.resume();
   const end = Date.now() + ms;
-  while (Date.now() < end && !(await page.evaluate(test, arg).catch(() => false))) await sleep(250);
-  await sleep(settle);
-  // The site loads on real time; only now is its clock frozen and stepped frame by frame.
-  if (!clockOn) { await page.clock.install(); clockOn = true; }
-  // The page's clock can be ahead of real time (frames stepped it on): never ask it to go back.
-  const pageNow = await page.evaluate(() => Date.now()).catch(() => 0);
-  await page.clock.pauseAt(Math.max(Date.now(), pageNow) + 50);
+  if (!clockOn) {
+    // The site loads on real time; only then is its clock frozen and stepped frame by frame.
+    while (Date.now() < end && !(await page.evaluate(test, arg).catch(() => false))) await sleep(250);
+    await sleep(settle);
+    await page.clock.install(); clockOn = true;
+    await page.clock.pauseAt(Date.now() + 50);
+  } else {
+    // Already frozen: step its clock along with real time (never jumped, so never into its past).
+    let t = Date.now();
+    const step = async () => { const now = Date.now(); await page.clock.runFor(Math.max(1, now - t)); t = now; };
+    while (Date.now() < end && !(await page.evaluate(test, arg).catch(() => false))) { await sleep(250); await step(); }
+    const until = Date.now() + settle;
+    while (Date.now() < until) { await sleep(100); await step(); }
+  }
   console.log('record: on camera', ((Date.now() - T0) / 1000).toFixed(0), 's in');
   last = Date.now();
 }
