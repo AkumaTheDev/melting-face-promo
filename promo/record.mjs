@@ -37,6 +37,46 @@ background:radial-gradient(circle,rgba(255,255,255,.95) 0 22%,rgba(255,255,255,.
     const c = document.createElement('div'); c.id = 'promo-cursor'; document.body.append(c);
   });
 });
+// Animated pictures (the Schizodio logo is an animated WebP) play on real time, so in a recording
+// slowed to a crawl they race. Here each one's frames are read out and shown on the page's clock
+// (the one the recording steps), at their own timing: real speed in the video.
+await context.addInitScript(() => {
+  if (!('ImageDecoder' in window)) return;
+  const done = new WeakSet();
+  const play = async (img) => {
+    const src = img.currentSrc || img.src;
+    if (done.has(img) || !src || src.startsWith('blob:') || !/\.(gif|webp)(\?|#|$)/i.test(src)) return;
+    done.add(img);
+    try {
+      const res = await fetch(src);
+      const type = (res.headers.get('content-type') || '').split(';')[0] || (/gif/i.test(src) ? 'image/gif' : 'image/webp');
+      const dec = new ImageDecoder({ data: res.body, type });
+      await dec.tracks.ready;
+      const n = Math.min(240, dec.tracks.selectedTrack.frameCount);
+      if (n < 2) return;
+      const frames = []; let total = 0;
+      for (let i = 0; i < n; i++) {
+        const { image } = await dec.decode({ frameIndex: i });
+        const c = new OffscreenCanvas(image.displayWidth, image.displayHeight);
+        c.getContext('2d').drawImage(image, 0, 0);
+        const d = Math.max(20, (image.duration || 100000) / 1000);
+        frames.push({ url: URL.createObjectURL(await c.convertToBlob({ type: 'image/png' })), d }); total += d;
+        image.close();
+      }
+      await Promise.all(frames.map((f) => { const im = new Image(); im.src = f.url; return im.decode().catch(() => {}); }));
+      let last = -1;
+      const tick = () => {
+        if (!img.isConnected) return;
+        let t = performance.now() % total, k = 0;
+        while (k < frames.length - 1 && t >= frames[k].d) { t -= frames[k].d; k++; }
+        if (k !== last) { last = k; img.removeAttribute('srcset'); img.src = frames[k].url; }
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    } catch { /* left as it is */ }
+  };
+  document.addEventListener('load', (e) => { if (e.target instanceof HTMLImageElement) play(e.target); }, true);
+});
 // The recording has no wallet: on this page only (never on the site), the Memecoin Maker's
 // "log in to create" check is skipped so the create flow can be shown. Nothing is launched.
 await context.route('**/assets/*.js', async (route) => {
