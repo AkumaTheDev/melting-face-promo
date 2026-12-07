@@ -1,0 +1,689 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}#gl{position:absolute;left:-99999px}</style>
+<script type="importmap">{ "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/" } }</script>
+</head>
+<body>
+<script type="module">
+// The Memecoin Maker advert, one exact frame per call (render.mjs drives it at 60 fps):
+//   intro (logo) → the phone flies in → the recorded demo with captions → the SCHIZODIO buyback
+//   → free for Schizodio holders → outro.
+// three.js draws the 3D (nebula, particles, a modern phone with the recording on its screen,
+// coins, bloom, chromatic aberration); a 2D canvas adds the type, flares, grain and vignette.
+// Every claim is the site's own: pair with any Starknet coin, liquidity locked in Ekubo forever,
+// creators keep 60% of fees under $100k, platform fees and creation fees buy back SCHIZODIO daily,
+// free to create for Schizodio holders.
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+const W = innerWidth, H = innerHeight, U = H / 1440; // U: one "design pixel" at 1440p
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const lerp = (a, b, k) => a + (b - a) * k;
+const ss = (a, b, x) => { const k = clamp((x - a) / (b - a)); return k * k * (3 - 2 * k); };
+const eOut = (k) => 1 - (1 - clamp(k)) ** 3;
+const eExpo = (k) => (k >= 1 ? 1 : 1 - 2 ** (-10 * clamp(k)));
+const eInOut = (k) => { k = clamp(k); return k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2; };
+const eBack = (k) => { k = clamp(k); const c = 1.9; return 1 + (c + 1) * (k - 1) ** 3 + c * (k - 1) ** 2; };
+const hash = (n) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+const noise = (t, seed) => { const i = Math.floor(t), f = t - i, u = f * f * (3 - 2 * f); return (hash(i + seed * 57) * (1 - u) + hash(i + 1 + seed * 57) * u) * 2 - 1; };
+const pulse = (t, at, decay = 6) => (t < at ? 0 : Math.exp(-(t - at) * decay));
+
+const img = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error(src)); i.src = src; });
+const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+
+// ───────────────────────── renderer, post-processing ─────────────────────────
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.domElement.id = 'gl';
+renderer.setPixelRatio(1); renderer.setSize(W, H);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NoToneMapping; // the screen must keep the site's exact colours
+document.body.append(renderer.domElement);
+const out = canvas(W, H); document.body.append(out);
+const g = out.getContext('2d');
+
+const scene = new THREE.Scene();
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.03).texture;
+scene.environmentIntensity = 0.9;
+const camera = new THREE.PerspectiveCamera(28, W / H, 0.05, 80);
+
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, samples: 4 }));
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(W, H), 0.55, 0.55, 1.0); // only light above white blooms
+composer.addPass(bloom);
+// A whip-pan blur and chromatic aberration, both driven per frame.
+const fx = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, ca: { value: 0 }, whip: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float ca; uniform float whip; varying vec2 vUv;
+    void main(){ vec2 d = vUv - .5; vec3 c = vec3(0.);
+      if (whip < .0005) { gl_FragColor = vec4(texture2D(tDiffuse, vUv + d * ca).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - d * ca).b, 1.); return; }
+      for (int i = 0; i < 9; i++) { float o = (float(i) / 8. - .5) * whip; vec2 u = vUv + vec2(o, 0.);
+        c += vec3(texture2D(tDiffuse, u + d * ca).r, texture2D(tDiffuse, u).g, texture2D(tDiffuse, u - d * ca).b); }
+      gl_FragColor = vec4(c / 9., 1.); }`,
+});
+composer.addPass(fx);
+composer.addPass(new OutputPass());
+
+// Colour themes (THEME in render.mjs): the nebula's deep and bright colours, its glow, the
+// particles, the coloured rim lights on the phone and the logo's glow. The writing is always white.
+const THEMES = {
+  purple: { a: [.23, .07, .55], b: [.85, .12, .48], glow: [.5, .2, 1.], p1: [.3, .7, 1.], p2: [1., .3, .7], rimL: 0xff3d9a, rimR: 0x00b4ff, logo: '255,61,154' },
+  blue:   { a: [.03, .12, .5], b: [.0, .5, 1.], glow: [.15, .45, 1.], p1: [.35, .75, 1.], p2: [.6, .85, 1.], rimL: 0x3d8bff, rimR: 0x00e1ff, logo: '60,150,255' },
+  green:  { a: [.02, .22, .14], b: [.0, .85, .45], glow: [.1, .9, .5], p1: [.4, 1., .7], p2: [.8, 1., .5], rimL: 0x00e487, rimR: 0x9dff4a, logo: '0,228,135' },
+  red:    { a: [.3, .02, .05], b: [1., .15, .2], glow: [1., .2, .25], p1: [1., .45, .35], p2: [1., .75, .55], rimL: 0xff3737, rimR: 0xff8a3d, logo: '255,55,55' },
+  gold:   { a: [.28, .16, .02], b: [1., .7, .15], glow: [1., .75, .25], p1: [1., .85, .45], p2: [1., .6, .2], rimL: 0xffb53d, rimR: 0xffe08a, logo: '255,190,70' },
+  mono:   { a: [.12, .12, .14], b: [.55, .55, .6], glow: [.6, .6, .65], p1: [.9, .9, .95], p2: [.7, .7, .75], rimL: 0xffffff, rimR: 0xc8ccd6, logo: '255,255,255' },
+};
+const TH = THEMES[new URLSearchParams(location.search).get('theme')] || THEMES.purple;
+const v3 = (a) => new THREE.Vector3(...a);
+
+// ───────────────────────── the background: a moving nebula ─────────────────────────
+const bgMat = new THREE.ShaderMaterial({
+  depthWrite: false,
+  uniforms: { t: { value: 0 }, amt: { value: 0 }, glow: { value: new THREE.Vector2(0.3, 0.5) }, glowAmt: { value: 0 }, blue: { value: 0 }, cA: { value: v3(TH.a) }, cB: { value: v3(TH.b) }, cG: { value: v3(TH.glow) }, flash: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+  fragmentShader: `uniform float t, amt, glowAmt, blue, flash; uniform vec2 glow; uniform vec3 cA, cB, cG; varying vec2 vUv;
+    float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
+      return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
+    float fbm(vec2 p){ float s = 0., a = .5; for (int i = 0; i < 5; i++) { s += a * n(p); p = p * 2.03 + 7.1; a *= .5; } return s; }
+    void main(){
+      vec2 p = vUv * vec2(3.2, 1.8);
+      vec2 q = vec2(fbm(p + t * .05), fbm(p + vec2(3.1, 1.7) - t * .04));
+      float f = fbm(p + 1.8 * q + t * .03);
+      vec3 base = vec3(.012, .012, .03);
+      vec3 purple = mix(cA, vec3(.02, .22, .62), blue);
+      vec3 pink = mix(cB, vec3(.0, .55, 1.), blue);
+      vec3 c = base + purple * smoothstep(.4, .95, f) * .38 + pink * smoothstep(.65, 1.05, f + q.x * .25) * .22;
+      // light rays from the top
+      float ray = pow(max(0., sin((vUv.x + vUv.y * .35) * 26. + t * .25) * .5 + .5), 8.) * smoothstep(.2, 1., vUv.y);
+      c += purple * ray * .06;
+      float d = distance(vUv * vec2(1.78, 1.), glow * vec2(1.78, 1.));
+      c += mix(cG, vec3(.1, .55, 1.), blue) * exp(-d * d * 7.) * .45 * glowAmt;
+      c *= amt; c += flash;
+      gl_FragColor = vec4(c, 1.); }`,
+});
+// Drawn at a quarter size (it is soft anyway, and the software GPU pays per pixel), then used as
+// the scene's background.
+const bgScene = new THREE.Scene(), bgCam = new THREE.OrthographicCamera(-0.5, 0.5, 0.5, -0.5, 0, 1);
+bgScene.add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), bgMat));
+const bgRT = new THREE.WebGLRenderTarget(Math.round(W / 4), Math.round(H / 4), { type: THREE.HalfFloatType });
+scene.background = bgRT.texture;
+
+// ───────────────────────── particles: drifting bokeh, a warp in the intro ─────────────────────────
+const PN = 1400, pPos = new Float32Array(PN * 3), pSeed = new Float32Array(PN * 3);
+for (let i = 0; i < PN; i++) { pPos.set([(hash(i) - 0.5) * 14, (hash(i + 0.37) - 0.5) * 8, -8 + hash(i + 0.71) * 10], i * 3); pSeed.set([hash(i + 1.3), hash(i + 2.9), hash(i + 4.1)], i * 3); }
+const pGeo = new THREE.BufferGeometry();
+pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3)); pGeo.setAttribute('seed', new THREE.BufferAttribute(pSeed, 3));
+const pMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  uniforms: { t: { value: 0 }, flow: { value: 0 }, amt: { value: 0 }, px: { value: H }, blue: { value: 0 }, p1: { value: v3(TH.p1) }, p2: { value: v3(TH.p2) } },
+  vertexShader: `uniform float t, flow, px; uniform vec3 p1, p2; attribute vec3 seed; varying vec3 vC; varying float vA;
+    void main(){ vec3 p = position;
+      p.x += sin(t * (.2 + seed.x * .3) + seed.y * 6.28) * .25; p.y += cos(t * (.15 + seed.z * .3) + seed.x * 6.28) * .2;
+      p.z = -8. + mod(p.z + 8. + flow, 10.);
+      vec4 mv = modelViewMatrix * vec4(p, 1.); gl_Position = projectionMatrix * mv;
+      float s = .012 + seed.z * .03; gl_PointSize = s * px / -mv.z * 1.6;
+      vA = smoothstep(-8., -6.5, p.z) * (1. - smoothstep(1.2, 2., p.z));
+      vC = seed.x < .45 ? p1 : seed.x < .8 ? p2 : vec3(1.); }`,
+  fragmentShader: `uniform float amt, blue; varying vec3 vC; varying float vA;
+    void main(){ float d = length(gl_PointCoord - .5); float a = smoothstep(.5, .0, d);
+      vec3 c = mix(vC, vec3(.35, .75, 1.), blue * .7);
+      gl_FragColor = vec4(c * a * a * 1.6 * vA * amt, 1.); }`,
+});
+scene.add(new THREE.Points(pGeo, pMat));
+
+// ───────────────────────── the phone (a modern flat-sided handset) ─────────────────────────
+// Screen 390×844 pt (19.5:9). Thin even bezels, flat titanium sides with rounded corners,
+// a Dynamic-Island-style pill, side buttons, a triple camera on the back.
+const SW = 0.78, SH = SW * 844 / 390, BZ = 0.03, BW = SW + 2 * BZ, BH = SH + 2 * BZ, D = 0.092;
+const RS = SW * (55 / 390), RB = RS + BZ;
+function rrect(w, h, r, s = new THREE.Shape()) {
+  const x = -w / 2, y = -h / 2;
+  s.moveTo(x + r, y); s.lineTo(x + w - r, y); s.absarc(x + w - r, y + r, r, -Math.PI / 2, 0); s.lineTo(x + w, y + h - r);
+  s.absarc(x + w - r, y + h - r, r, 0, Math.PI / 2); s.lineTo(x + r, y + h); s.absarc(x + r, y + h - r, r, Math.PI / 2, Math.PI);
+  s.lineTo(x, y + r); s.absarc(x + r, y + r, r, Math.PI, Math.PI * 1.5);
+  return s;
+}
+function planeUV(geo, w, h) { const p = geo.attributes.position, uv = geo.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / w + 0.5, p.getY(i) / h + 0.5); return geo; }
+const titanium = new THREE.MeshPhysicalMaterial({ color: 0x9a9ca3, metalness: 1, roughness: 0.32, clearcoat: 0.4, clearcoatRoughness: 0.3 });
+const phone = new THREE.Group(); scene.add(phone);
+const BEV = 0.014;
+const bodyGeo = new THREE.ExtrudeGeometry(rrect(BW - 2 * BEV, BH - 2 * BEV, RB - BEV), { depth: D - 2 * BEV, bevelEnabled: true, bevelThickness: BEV, bevelSize: BEV, bevelSegments: 8, curveSegments: 48 });
+bodyGeo.translate(0, 0, -(D - 2 * BEV) / 2);
+phone.add(new THREE.Mesh(bodyGeo, titanium));
+// front: black glass over the bezel, then the screen
+const front = new THREE.Mesh(new THREE.ShapeGeometry(rrect(BW - 0.012, BH - 0.012, RB - 0.006), 48),
+  new THREE.MeshPhysicalMaterial({ color: 0x020203, roughness: 0.08, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.03 }));
+front.position.z = D / 2 + 0.0004; phone.add(front);
+const scr = canvas(1170, 2532), sg = scr.getContext('2d');
+// The texture is a half-size copy (about the size the screen shows at), scaled down with high
+// quality, and sampled without mipmaps: mipmaps blurred the site into a dull haze.
+const scrS = canvas(585, 1266), sgS = scrS.getContext('2d'); sgS.imageSmoothingEnabled = true; sgS.imageSmoothingQuality = 'high';
+const screenTex = new THREE.CanvasTexture(scrS); screenTex.generateMipmaps = false; screenTex.minFilter = THREE.LinearFilter; screenTex.colorSpace = THREE.SRGBColorSpace; screenTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+const screenGeo = planeUV(new THREE.ShapeGeometry(rrect(SW, SH, RS), 48), SW, SH);
+const screen = new THREE.Mesh(screenGeo, new THREE.MeshBasicMaterial({ map: screenTex, toneMapped: false }));
+screen.position.z = D / 2 + 0.0008; phone.add(screen);
+// the glass: environment reflections plus a moving light sweep
+const glass = new THREE.Mesh(screenGeo, new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0, roughness: 0.04, metalness: 0, clearcoat: 1, envMapIntensity: 0.5 }));
+glass.position.z = D / 2 + 0.0012; glass.visible = false;
+const sweepMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { s: { value: -1 }, a: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+  fragmentShader: `uniform float s, a; varying vec2 vUv; void main(){ float x = vUv.x * .45 + vUv.y - s;
+    float b = exp(-x * x * 180.) + .35 * exp(-(x + .06) * (x + .06) * 900.); gl_FragColor = vec4(vec3(1.) * b * a, 1.); }`,
+});
+const sweep = new THREE.Mesh(screenGeo, sweepMat); sweep.position.z = D / 2 + 0.0016; phone.add(sweep);
+// side buttons (left: action, volume up, volume down; right: side button)
+const btn = (x, y, len) => { const m = new THREE.Mesh(new RoundedBoxGeometry(0.014, len, 0.032, 3, 0.006), titanium); m.position.set(x, y, 0); phone.add(m); };
+btn(-BW / 2 - 0.003, BH * 0.33, 0.055); btn(-BW / 2 - 0.003, BH * 0.235, 0.1); btn(-BW / 2 - 0.003, BH * 0.14, 0.1); btn(BW / 2 + 0.003, BH * 0.19, 0.16);
+// back: frosted glass, the Melting Face mark, the camera plateau
+const back = new THREE.Mesh(new THREE.ShapeGeometry(rrect(BW - 0.012, BH - 0.012, RB - 0.006), 48),
+  new THREE.MeshPhysicalMaterial({ color: 0x3a3c44, roughness: 0.42, metalness: 0.1, clearcoat: 0.6, clearcoatRoughness: 0.35 }));
+back.rotation.y = Math.PI; back.position.z = -D / 2 - 0.0004; phone.add(back);
+const cam = new THREE.Group(); cam.position.set(BW / 2 - 0.05 - 0.17, BH / 2 - 0.05 - 0.17, -D / 2); phone.add(cam);
+const plate = new THREE.Mesh(new THREE.ExtrudeGeometry(rrect(0.34, 0.34, 0.085), { depth: 0.008, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.004, bevelSegments: 4, curveSegments: 24 }),
+  new THREE.MeshPhysicalMaterial({ color: 0x34363d, roughness: 0.2, metalness: 0.2, clearcoat: 1 }));
+plate.rotation.y = Math.PI; cam.add(plate);
+const lensRing = new THREE.MeshPhysicalMaterial({ color: 0x8d9097, metalness: 1, roughness: 0.25 });
+const lensGlass = new THREE.MeshPhysicalMaterial({ color: 0x05070d, roughness: 0.02, metalness: 0.2, clearcoat: 1, iridescence: 0.6, iridescenceIOR: 1.6 });
+for (const [x, y] of [[0.075, 0.075], [0.075, -0.075], [-0.07, 0]]) {
+  const r = new THREE.Mesh(new THREE.CylinderGeometry(0.063, 0.063, 0.022, 48), lensRing); r.rotation.x = Math.PI / 2; r.position.set(x, y, -0.02); cam.add(r);
+  const l = new THREE.Mesh(new THREE.SphereGeometry(0.05, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), lensGlass); l.rotation.x = -Math.PI / 2; l.scale.y = 0.25; l.position.set(x, y, -0.031); cam.add(l);
+}
+const flashM = new THREE.Mesh(new THREE.CircleGeometry(0.022, 24), new THREE.MeshPhysicalMaterial({ color: 0xf4ecd8, roughness: 0.3 })); flashM.rotation.y = Math.PI; flashM.position.set(-0.08, 0.1, -0.0175); cam.add(flashM);
+// tap ripples on the glass
+const ripples = [0, 1, 2, 3].map(() => { const m = new THREE.Mesh(new THREE.RingGeometry(0.7, 1, 48), new THREE.MeshBasicMaterial({ color: 0x66ccff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false })); m.position.z = D / 2 + 0.002; phone.add(m); return m; });
+// a light ring when the phone lands
+const shock = new THREE.Mesh(new THREE.RingGeometry(0.96, 1, 96), new THREE.MeshBasicMaterial({ color: 0x88ccff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+scene.add(shock);
+const key = new THREE.DirectionalLight(0xffffff, 1.4); key.position.set(-3, 4, 5); scene.add(key);
+const rimL = new THREE.PointLight(TH.rimL, 6, 8); rimL.position.set(-2.4, 1.2, 0.6); scene.add(rimL);
+const rimR = new THREE.PointLight(TH.rimR, 7, 8); rimR.position.set(2.4, -0.6, 0.8); scene.add(rimR);
+
+// ───────────────────────── coins (token logos as glowing discs) ─────────────────────────
+function discTexture(logo, ring = '#7fd0ff') {
+  const c = canvas(256, 256), x = c.getContext('2d');
+  const gr = x.createRadialGradient(128, 128, 60, 128, 128, 128); gr.addColorStop(0, ring + '00'); gr.addColorStop(0.78, ring + '00'); gr.addColorStop(0.86, ring + 'aa'); gr.addColorStop(1, ring + '00');
+  x.fillStyle = gr; x.fillRect(0, 0, 256, 256);
+  x.save(); x.beginPath(); x.arc(128, 128, 92, 0, Math.PI * 2); x.closePath(); x.fillStyle = '#0b0d16'; x.fill(); x.clip(); x.drawImage(logo, 36, 36, 184, 184); x.restore();
+  x.lineWidth = 5; x.strokeStyle = 'rgba(255,255,255,.55)'; x.beginPath(); x.arc(128, 128, 93, 0, Math.PI * 2); x.stroke();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+
+// ───────────────────────── the 2D layer: type, flares, grain ─────────────────────────
+const DISPLAY = "'Unbounded', system-ui, sans-serif", UI = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+const PINK = '#ff3d9a', CYAN = '#00b4ff', GREEN = '#00e487';
+function tinted(im, color, w = im.width, h = im.height) { const c = canvas(w, h), x = c.getContext('2d'); x.drawImage(im, 0, 0, w, h); x.globalCompositeOperation = 'source-in'; x.fillStyle = color; x.fillRect(0, 0, w, h); return c; }
+// A word list from "Plain *highlight* words" (starred words take the brand gradient).
+// The three adverts: the captions over each demo (times from record.mjs's marks), and how each ends.
+let D0;
+const DEMOS = {
+  maker: {
+    label: 'MEMECOIN MAKER',
+    captions: (at, rec) => [
+      { from: at('board', 0.3) + 0.2, kicker: 'MELTING FACE · MEMECOIN MAKER', title: ['Launch a coin', 'in *one* *tap.*'], sub: 'On Starknet. Name it, add a picture, set it live.', side: 'right' },
+      { from: at('create', 6), kicker: 'CREATE', title: ['Name it.', '*Launch* *it.*'], sub: 'A name, a ticker and a picture — your coin is ready in seconds.', side: 'right' },
+      { from: at('pair', 12), kicker: 'PAIR WITH ANY COIN', title: ['*Any*', 'Starknet coin.'], sub: 'STRK, ETH, any memecoin — or paste an address. SCHIZODIO pairs pay the platform a quarter less.', side: 'left', orbit: true },
+      { from: at('cap', 16), kicker: 'LOCKED LIQUIDITY', title: ['Locked *forever.*', 'From block one.'], sub: 'All of the supply goes into an Ekubo pool that nobody can pull.', side: 'left', icon: 'lock' },
+      { from: at('fee', 22), kicker: 'CREATOR FEES', title: [(t, c) => `Keep *${Math.round(60 * eOut((t - c.from) / 1.4))}%*`, 'of every fee.'], sub: 'Creators earn on every buy and sell while the coin is under $100k — through every app and aggregator.', side: 'right' },
+      { from: at('coin', rec - 8) + 0.2, kicker: 'LIVE ON STARKNET', title: ['Trades', '*everywhere.*'], sub: 'Liquidity locked in Ekubo forever — your coin trades on every Starknet app and aggregator.', side: 'left' },
+    ],
+    buyback: { title: ['Every fee buys', 'back *$SCHIZODIO.*'], sub: ["The platform's share of every trading fee, and every creation fee, is swapped into SCHIZODIO —", 'on-chain, every day.'] },
+    free: { kicker: 'SCHIZODIO HOLDERS', title: ['Launch for', '*free.*'], sub: 'Hold a Schizodio and there is no creation fee.' },
+  },
+  web: {
+    label: 'SPIDERWEBS',
+    captions: (at, rec) => [
+      { from: at('search', 0.3) + 0.2, kicker: 'MELTING FACE · SPIDERWEBS', title: ['Who really', '*holds it?*'], sub: 'Type any Starknet coin or NFT collection. Here: $SCHIZODIO.', side: 'right' },
+      { from: at('scan', 5), kicker: 'STRAIGHT FROM THE CHAIN', title: ['Every', '*transfer.*'], sub: 'Spiderwebs reads the whole history itself, transfer by transfer — no third party.', side: 'left' },
+      { from: at('map', 9), kicker: 'EVERY HOLDER A WEB', title: ['Holders as', '*spider webs.*'], sub: 'The bigger the web, the bigger the bag. Wallets that sent it to each other are joined by silk in one colour.', side: 'right' },
+      { from: at('holders', 15), kicker: 'CLUSTERS & BUNDLES', title: ['Spot the', '*bundles.*'], sub: 'Tied wallets share a colour. Bundles and dust spammers are flagged.', side: 'left' },
+      { from: at('card', 19), kicker: 'PNL FOR EVERY WALLET', title: ["Who's up.", "*Who's down.*"], sub: "Every holder's USD value, average buy price and profit or loss — and who they're tied to.", side: 'right' },
+    ],
+    free: { kicker: 'FREE ON SCHIZOD.IO', title: ['Map any coin', '*before you buy.*'], sub: 'Starknet coins and NFT collections, read straight from the chain.' },
+  },
+  nft: {
+    label: 'NFT MARKETPLACE',
+    captions: (at, rec) => [
+      { from: at('board', 0.3) + 0.2, kicker: 'MELTING FACE · NFT MARKET', title: ['Starknet NFTs.', '*One market.*'], sub: "Schizodio and Starknet's collections in one place.", side: 'right' },
+      { from: at('listed', 5), kicker: 'BUY · SELL · OFFER', title: ['Buy it.', '*List it.*'], sub: 'Listings, offers on single NFTs and offers on whole collections.', side: 'left' },
+      { from: at('item', 9), kicker: 'HOLO CARDS', title: ['Every NFT,', '*in your hand.*'], sub: 'The art in full on a card that tilts and catches the light.', side: 'right' },
+      { from: at('traits', 13), kicker: 'RARITY', title: ['Rank and', '*every trait.*'], sub: 'Flip the card for its rarity rank and its traits, rarest first.', side: 'left' },
+      { from: at('buy', 17), kicker: 'CREATORS PAID', title: ['Royalties on', '*every sale.*'], sub: 'Creator royalties are paid on every sale.', side: 'right' },
+      { from: at('activity', 21), kicker: 'YOUR WAY', title: ['Gas in', '*any coin.*'], sub: 'Pay gas in the coin you choose — or trade privately in shadow mode.', side: 'left' },
+    ],
+    buyback: { title: ['Every market fee', 'buys *$SCHIZODIO.*'], sub: ['Market fees buy back SCHIZODIO —', 'on-chain, every day.'] },
+  },
+};
+const words = (line) => line.split(' ').map((w) => ({ text: w.replace(/\*/g, ''), hi: /\*/.test(w) }));
+
+// One caption block. p: 0→1 coming in, q: 0→1 going out. side: 'left' | 'right' | 'center'.
+function caption(c, p, q, t) {
+  if (p <= 0 || q >= 1) return;
+  const size = (c.size || 112) * U, lh = size * 1.12;
+  const x0 = c.side === 'right' ? W * 0.53 : c.side === 'left' ? W * 0.075 : W / 2;
+  const lines = c.title.length, block = 60 * U + lines * lh + (c.sub ? 120 * U : 0);
+  let y = (c.y ?? H / 2) - block / 2 + (c.icon ? 60 * U : 0);
+  const out = eInOut(q), align = c.side === 'center' ? 'center' : 'left';
+  g.save();
+  g.globalAlpha = 1 - out;
+  g.translate(0, -out * 50 * U);
+  if (out > 0) g.filter = `blur(${(out * 16 * U).toFixed(1)}px)`;
+  g.textAlign = align; g.textBaseline = 'alphabetic';
+  // icon (a padlock) above the kicker
+  if (c.icon === 'lock') {
+    const k = eBack((p - 0.05) * 2.2), cx = align === 'center' ? x0 : x0 + 46 * U, cy = y - 70 * U;
+    g.save(); g.translate(cx, cy); g.scale(k, k); g.shadowColor = CYAN; g.shadowBlur = 40 * U;
+    g.strokeStyle = '#bfe8ff'; g.lineWidth = 11 * U; g.beginPath(); g.arc(0, -18 * U, 26 * U, Math.PI, 0); g.lineTo(26 * U, 4 * U); g.moveTo(-26 * U, 4 * U); g.lineTo(-26 * U, -18 * U); g.stroke();
+    const lg = g.createLinearGradient(0, -6 * U, 0, 58 * U); lg.addColorStop(0, '#8fdcff'); lg.addColorStop(1, CYAN); g.fillStyle = lg;
+    g.beginPath(); g.roundRect(-44 * U, 0, 88 * U, 64 * U, 14 * U); g.fill();
+    g.fillStyle = '#04121f'; g.beginPath(); g.arc(0, 26 * U, 8 * U, 0, Math.PI * 2); g.fill(); g.fillRect(-3.5 * U, 26 * U, 7 * U, 18 * U);
+    g.restore();
+  }
+  // kicker: a line that draws, then spaced capitals
+  const kp = eOut(p * 2.2);
+  g.font = `700 ${26 * U}px ${DISPLAY}`; g.letterSpacing = `${(0.32 * 26 + (1 - kp) * 14) * U}px`;
+  g.fillStyle = '#ffffff'; g.globalAlpha = (1 - out) * kp;
+  const lineW = 54 * U * kp;
+  if (align === 'left') { g.fillRect(x0, y + 18 * U - 1.5 * U, lineW, 3 * U); g.fillText(c.kicker, x0 + 74 * U, y + 28 * U); }
+  else { g.fillText(c.kicker, x0, y + 28 * U); }
+  g.globalAlpha = 1 - out; g.letterSpacing = `${-0.01 * size}px`;
+  y += 60 * U;
+  // title: each word rises out of a blur, one after another
+  g.font = `900 ${size}px ${DISPLAY}`;
+  let wi = 0;
+  for (const line of c.title) {
+    y += lh;
+    const ws = words(typeof line === 'function' ? line(t, c) : line);
+    const space = g.measureText(' ').width, widths = ws.map((w) => g.measureText(w.text).width);
+    const total = widths.reduce((a, b) => a + b, 0) + space * (ws.length - 1);
+    let x = align === 'center' ? x0 - total / 2 : x0;
+    ws.forEach((w, i) => {
+      const k = clamp((p - 0.08 - wi++ * 0.07) * 2.6), e = eOut(k);
+      if (k > 0) {
+        g.save(); g.textAlign = 'left';
+        g.globalAlpha = (1 - out) * e;
+        if (k < 1) g.filter = `blur(${((1 - e) * 18 * U).toFixed(1)}px)`;
+        const dy = (1 - e) * 70 * U;
+        if (w.hi) {
+          g.shadowColor = 'rgba(255,255,255,.55)'; g.shadowBlur = 50 * U; g.fillStyle = '#ffffff'; // highlighted words: white with a brighter glow
+        } else { g.shadowColor = 'rgba(120,180,255,.35)'; g.shadowBlur = 30 * U; g.fillStyle = '#ffffff'; }
+        g.fillText(w.text, x, y + dy);
+        g.restore();
+      }
+      x += widths[i] + space;
+    });
+  }
+  // sub line(s)
+  if (c.sub) {
+    const sp = eOut((p - 0.35) * 2);
+    g.globalAlpha = (1 - out) * sp; g.font = `500 ${38 * U}px ${UI}`; g.letterSpacing = '0px'; g.fillStyle = 'rgba(228,236,255,.82)';
+    const maxW = (c.side === 'center' ? 1500 : 1020) * U;
+    const lines2 = []; let cur = '';
+    for (const w of c.sub.split(' ')) { const tryL = cur ? cur + ' ' + w : w; if (g.measureText(tryL).width > maxW && cur) { lines2.push(cur); cur = w; } else cur = tryL; }
+    lines2.push(cur);
+    lines2.forEach((l, i) => g.fillText(l, x0, y + 78 * U + i * 52 * U + (1 - sp) * 20 * U));
+  }
+  g.restore();
+}
+// An anamorphic flare: a long thin streak and a hot core.
+function flare(x, y, a, color = '120,200,255', len = 1) {
+  if (a <= 0.003) return;
+  g.save(); g.globalCompositeOperation = 'lighter';
+  g.translate(x, y); g.scale(len * 9, 0.22);
+  let gr = g.createRadialGradient(0, 0, 0, 0, 0, 160 * U); gr.addColorStop(0, `rgba(${color},${0.9 * a})`); gr.addColorStop(1, `rgba(${color},0)`);
+  g.fillStyle = gr; g.fillRect(-160 * U, -160 * U, 320 * U, 320 * U);
+  g.restore(); g.save(); g.globalCompositeOperation = 'lighter';
+  gr = g.createRadialGradient(x, y, 0, x, y, 140 * U); gr.addColorStop(0, `rgba(255,255,255,${0.9 * a})`); gr.addColorStop(0.25, `rgba(${color},${0.45 * a})`); gr.addColorStop(1, `rgba(${color},0)`);
+  g.fillStyle = gr; g.fillRect(x - 140 * U, y - 140 * U, 280 * U, 280 * U);
+  g.restore();
+}
+// A centred image with an RGB split (glitch) of `split` px.
+function splitImage(im, red, cyan, x, y, w, h, alpha, split) {
+  g.save(); g.globalAlpha = alpha;
+  if (split > 0.5) {
+    g.globalCompositeOperation = 'lighter';
+    g.drawImage(red, x - w / 2 - split, y - h / 2, w, h); g.drawImage(cyan, x - w / 2 + split, y - h / 2, w, h);
+    g.globalCompositeOperation = 'source-over'; g.globalAlpha = alpha * clamp(1 - split / (40 * U));
+  }
+  g.drawImage(im, x - w / 2, y - h / 2, w, h);
+  g.restore();
+}
+const grains = [0, 1, 2, 3].map((s) => { const c = canvas(512, 512), x = c.getContext('2d'), d = x.createImageData(512, 512); for (let i = 0; i < d.data.length; i += 4) { const v = hash(i * 0.013 + s * 91.7) * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 255; } x.putImageData(d, 0, 0); return c; });
+const vignette = (() => { const c = canvas(W, H), x = c.getContext('2d'); const gr = x.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, H * 1.05); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,.72)'); x.fillStyle = gr; x.fillRect(0, 0, W, H); return c; })();
+
+// ───────────────────────── setup from the recording's log ─────────────────────────
+let L, A = {}, T = {}, captions = [], orbit = [], stream = [], coin, coinGlow, coinRings = [];
+const STATUS = 54 * 3; // status bar height in screen pixels
+window.init = async (log) => {
+  L = log; D0 = DEMOS[log.demo || 'maker'];
+  for (const w of ['700', '900']) { const f = new FontFace('Unbounded', `url(/assets/unbounded-${w}.woff2)`, { weight: w }); await f.load(); document.fonts.add(f); }
+  A.melt = await img('/assets/melt-logo.webp'); A.schizo = await img('/assets/schizodio-logo.png');
+  A.meltR = tinted(A.melt, '#ff2a6d'); A.meltC = tinted(A.melt, '#00c8ff');
+  A.tok = {};
+  for (const n of ['schizodio', 'strk', 'eth', 'usdc', 'usdt', 'wbtc', 'lords', 'zec', 'ekubo', 'brother', 'slay', 'sstr', 'stache', 'shieldedcat', 'dreams', 'brrr']) A.tok[n] = await img(`/assets/t-${n}.webp`);
+  A.coin = await img('/coin.webp');
+  // the Melting Face mark on the phone's back
+  const mk = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.3), new THREE.MeshPhysicalMaterial({ map: new THREE.CanvasTexture(tinted(A.melt, '#c9ccd4', 256, 256)), transparent: true, metalness: 0.9, roughness: 0.25 }));
+  mk.material.map.colorSpace = THREE.SRGBColorSpace; mk.rotation.y = Math.PI; mk.position.set(0, -0.05, -D / 2 - 0.001); phone.add(mk);
+
+  // timeline (seconds of the finished video)
+  const FPS = log.fps, rec = log.frames / FPS, m = log.marks || {};
+  T.fps = FPS; T.rec0 = 5.6; T.recEnd = T.rec0 + rec; T.bb = T.recEnd; T.free = T.bb + (D0.buyback ? 8.6 : 0); T.outro = T.free + (D0.free ? 3.6 : 0); T.total = T.outro + 5.4;
+  const at = (k, d) => T.rec0 + (m[k] ?? d);
+  const plan = D0.captions(at, rec);
+  // each caption at least 3.2 s, pushed later if the one before needs the time
+  for (let i = 0; i < plan.length; i++) { const c = plan[i]; if (i) c.from = Math.max(c.from, plan[i - 1].from + 3.2); }
+  for (let i = 0; i < plan.length; i++) plan[i].to = i + 1 < plan.length ? plan[i + 1].from - 0.05 : T.recEnd - 0.1;
+  captions = plan;
+
+  // orbiting coins (pair with any coin)
+  const names = ['schizodio', 'strk', 'eth', 'usdc', 'wbtc', 'lords', 'zec', 'ekubo', 'brother', 'slay', 'sstr', 'stache', 'shieldedcat', 'usdt'];
+  orbit = names.map((n, i) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: discTexture(A.tok[n], n === 'schizodio' ? '#ff3d9a' : '#7fd0ff'), transparent: true, depthWrite: false })); s.userData = { i, a: (i / names.length) * Math.PI * 2, y: (hash(i + 5) - 0.5) * 1.5, r: 1.0 + hash(i + 9) * 0.35 }; s.visible = false; scene.add(s); return s; });
+  // the buyback: fees stream from the phone into a SCHIZODIO coin
+  const feeTok = ['strk', 'eth', 'usdc', 'strk', 'brother', 'wbtc', 'strk', 'lords', 'slay', 'eth'];
+  const feeTex = feeTok.map((n) => discTexture(A.tok[n], '#9fd8ff')); feeTex.push(discTexture(A.coin, '#ff7ac0'));
+  for (let i = 0; i < 46; i++) {
+    const trail = [];
+    for (let j = 0; j < 6; j++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: feeTex[i % feeTex.length], transparent: true, depthWrite: false, opacity: j ? 0.32 / j : 1, blending: j ? THREE.AdditiveBlending : THREE.NormalBlending })); s.visible = false; scene.add(s); trail.push(s); }
+    stream.push({ trail, t0: 1.25 + i * 0.1 + hash(i) * 0.08, dur: 0.85 + hash(i + 3) * 0.3, ox: (hash(i + 7) - 0.5) * 0.5, oy: (hash(i + 8) - 0.5) * 1.1, lift: 0.4 + hash(i + 2) * 0.9 });
+  }
+  const faceC = canvas(1024, 1024), fx2 = faceC.getContext('2d');
+  { const gr = fx2.createRadialGradient(512, 440, 60, 512, 512, 512); gr.addColorStop(0, '#16325e'); gr.addColorStop(1, '#040814'); fx2.fillStyle = gr; fx2.fillRect(0, 0, 1024, 1024);
+    fx2.save(); fx2.translate(512, 512); fx2.rotate(-Math.PI / 2); fx2.drawImage(A.schizo, -360, -360, 720, 720); fx2.restore(); // the coin's cap maps it a quarter turn round: this puts it upright
+    fx2.lineWidth = 28; fx2.strokeStyle = '#7cc8ff'; fx2.beginPath(); fx2.arc(512, 512, 470, 0, Math.PI * 2); fx2.stroke();
+    fx2.lineWidth = 6; fx2.strokeStyle = 'rgba(255,255,255,.6)'; fx2.beginPath(); fx2.arc(512, 512, 438, 0, Math.PI * 2); fx2.stroke(); }
+  const faceT = new THREE.CanvasTexture(faceC); faceT.colorSpace = THREE.SRGBColorSpace;
+  const faceM = new THREE.MeshBasicMaterial({ map: faceT, toneMapped: false, color: 0xdddddd }); // its own colours, never blown out by the lights
+  const rimM = new THREE.MeshPhysicalMaterial({ color: 0x5fb6ff, metalness: 1, roughness: 0.22 });
+  coin = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.1, 128), [rimM, faceM, faceM]); coin.visible = false; scene.add(coin);
+  { const c = canvas(256, 256), x = c.getContext('2d'), gr = x.createRadialGradient(128, 128, 0, 128, 128, 128); gr.addColorStop(0, 'rgba(90,180,255,1)'); gr.addColorStop(0.35, 'rgba(60,140,255,.45)'); gr.addColorStop(1, 'rgba(40,100,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 256, 256);
+    coinGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); coinGlow.visible = false; scene.add(coinGlow); }
+  coinRings = [0, 1, 2, 3, 4].map(() => { const r = new THREE.Mesh(new THREE.RingGeometry(0.95, 1, 96), new THREE.MeshBasicMaterial({ color: 0x8fd4ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })); scene.add(r); return r; });
+  // particle flow: the integral of the particle speed, so the warp speeds up and slows smoothly
+  T.flow = []; let f = 0;
+  for (let i = 0; i <= Math.ceil(T.total * FPS) + 2; i++) { const t = i / FPS; T.flow.push(f); f += speed(t) / FPS; }
+  return { total: T.total, frames: Math.round(T.total * FPS) };
+};
+function speed(t) { return 0.05 + 3.2 * ss(0.0, 0.5, t) * (1 - ss(0.9, 2.0, t)) + 5 * ss(3.7, 4.2, t) * (1 - ss(4.6, 5.6, t)) + 3 * ss(T.bb + 1, T.bb + 1.6, t) * (1 - ss(T.bb + 5.5, T.bb + 7, t)) + 4 * ss(T.free - 0.4, T.free, t) * (1 - ss(T.free + 0.2, T.free + 1.2, t)); }
+
+// ───────────────────────── the screen: status bar + the recorded frame ─────────────────────────
+const shot = new Image(); let shotSrc = '';
+async function paintScreen(src) {
+  if (src !== shotSrc) { shot.src = src; await shot.decode(); shotSrc = src; } else return;
+  sg.drawImage(shot, 0, STATUS, 1170, 2532 - STATUS);
+  const px = sg.getImageData(10, STATUS + 2, 1, 1).data; // the site's header colour, carried up under the status bar
+  sg.fillStyle = `rgb(${px[0]},${px[1]},${px[2]})`; sg.fillRect(0, 0, 1170, STATUS);
+  const light = px[0] + px[1] + px[2] > 380, ink = light ? '#000' : '#fff';
+  sg.fillStyle = ink; sg.font = `600 ${17 * 3}px ${UI}`; sg.textAlign = 'center'; sg.textBaseline = 'middle'; sg.fillText('9:41', 64 * 3, 30 * 3);
+  // signal, wifi, battery
+  for (let i = 0; i < 4; i++) sg.fillRect((294 + i * 5.2) * 3, (34 - 3 - i * 2.4) * 3, 3.2 * 3, (3 + i * 2.4) * 3);
+  sg.save(); sg.translate(329 * 3, 35.5 * 3); sg.strokeStyle = ink; sg.lineCap = 'round';
+  for (let i = 0; i < 3; i++) { sg.lineWidth = 2.3 * 3; sg.beginPath(); sg.arc(0, 0, (2.4 + i * 3.8) * 3, -Math.PI * 0.76, -Math.PI * 0.24); sg.stroke(); }
+  sg.restore();
+  sg.strokeStyle = light ? 'rgba(0,0,0,.4)' : 'rgba(255,255,255,.45)'; sg.lineWidth = 3; sg.beginPath(); sg.roundRect(341 * 3, 24.5 * 3, 25 * 3, 12 * 3, 4 * 3); sg.stroke();
+  sg.fillStyle = ink; sg.beginPath(); sg.roundRect(343 * 3, 26.5 * 3, 18 * 3, 8 * 3, 2.5 * 3); sg.fill(); sg.fillRect(367.3 * 3, 28.5 * 3, 1.6 * 3, 4 * 3);
+  // the island
+  sg.fillStyle = '#000'; sg.beginPath(); sg.roundRect(1170 / 2 - 63 * 3, 11 * 3, 126 * 3, 37 * 3, 18.5 * 3); sg.fill();
+  const lg = sg.createRadialGradient(1170 / 2 + 40 * 3, 29.5 * 3, 0, 1170 / 2 + 40 * 3, 29.5 * 3, 7 * 3); lg.addColorStop(0, '#1d2640'); lg.addColorStop(1, '#000'); sg.fillStyle = lg; sg.beginPath(); sg.arc(1170 / 2 + 40 * 3, 29.5 * 3, 6 * 3, 0, Math.PI * 2); sg.fill();
+  // home indicator
+  sg.fillStyle = 'rgba(255,255,255,.75)'; sg.beginPath(); sg.roundRect(1170 / 2 - 67 * 3, 2532 - 13 * 3, 134 * 3, 5 * 3, 2.5 * 3); sg.fill();
+  sgS.drawImage(scr, 0, 0, 585, 1266);
+  screenTex.needsUpdate = true;
+}
+
+// ───────────────────────── one frame ─────────────────────────
+const sideX = { right: -0.98, left: 0.98, center: 0 };
+// Camera shots, one per caption: [distance, yaw, pitch, look-at y] at the shot's start and end.
+// Between shots the camera glides (1.1 s); inside a shot it keeps moving (push-ins, arcs, a low hero angle).
+const SHOTS = [
+  [[5.6, 0.16, 0.02, 0.0], [4.85, 0.05, 0.07, 0.03]],   // the board: a slow push in, swinging round
+  [[4.85, 0.06, 0.1, 0.1], [4.4, -0.03, 0.12, 0.14]],  // typing: in close on the top of the screen
+  [[5.4, -0.24, -0.03, 0.0], [5.0, 0.1, 0.04, 0.0]],   // any coin: an arc round the orbiting coins
+  [[4.7, 0.12, -0.14, 0.0], [5.1, -0.04, -0.05, 0.0]],// locked: low hero angle, pulling out
+  [[5.4, -0.12, 0.1, 0.03], [4.65, 0.0, 0.04, 0.05]],   // fees: a push in
+  [[5.2, 0.16, -0.05, 0.0], [4.6, 0.02, 0.05, 0.03]], // live coin: a push in, swinging round
+];
+const mix4 = (a, b, k) => a.map((v, j) => lerp(v, b[j], k));
+function shotAt(t) {
+  const n = captions.length;
+  const path = (j, tt) => { const c = captions[j], s0 = c.from - 0.6, s1 = j + 1 < n ? captions[j + 1].from - 0.6 : T.recEnd; return mix4(SHOTS[j % SHOTS.length][0], SHOTS[j % SHOTS.length][1], eInOut((tt - s0) / (s1 - s0))); };
+  const intro = [5.9, 0.3, 0.0, 0.0];
+  let j = -1; for (let k = 0; k < n; k++) if (t >= captions[k].from - 0.6) j = k;
+  if (j < 0) { const first = SHOTS[0][0]; return mix4(intro, first, eInOut((t - 3.95) / (captions[0].from - 0.6 - 3.95))); }
+  const s0 = captions[j].from - 0.6, prev = j ? path(j - 1, s0) : SHOTS[0][0];
+  return mix4(prev, path(j, t), eInOut((t - s0) / 1.1));
+}
+function phoneSideAt(t) { // the phone's x and its turn, eased between captions
+  let x = sideX.right, from = sideX.right, k = 1, last = -99;
+  for (const c of captions) { if (t >= c.from - 0.6) { from = x; x = sideX[c.side]; last = c.from - 0.6; } }
+  k = eInOut((t - last) / 1.1);
+  return { x: lerp(from, x, k), moving: k > 0 && k < 1 ? Math.sin(k * Math.PI) : 0 };
+}
+window.draw = async (i) => {
+  const FPS = T.fps, t = i / FPS;
+  const ri = Math.max(0, Math.min(L.frames - 1, Math.floor((t - T.rec0) * FPS)));
+  await paintScreen(`/src/${String(ri + 1).padStart(5, '0')}.jpg`);
+  const flowV = T.flow[Math.min(i, T.flow.length - 1)];
+
+  // ── scene state
+  const intro = t < T.rec0, inBB = t >= T.bb && t < T.free, inFree = t >= T.free && t < T.outro, inOutro = t >= T.outro;
+  let bgAmt = ss(0, 1.2, t), blue = ss(T.bb + 0.2, T.bb + 1.6, t) * (1 - ss(T.outro, T.outro + 1.5, t) * 0.6);
+  let flash = 0.0, ca = 0.0, whip = 0;
+  let px = 0, py = 0, pz = 0, rx = 0, ry = 0, rz = 0, show = true;
+  let camX = 0, camY = 0;
+
+  // phone fly-in: from deep behind, spinning (the back shows), lands as the demo starts
+  const fly = clamp((t - 3.95) / (T.rec0 - 3.95));
+  const pose = phoneSideAt(t);
+  const restRy = pose.x < 0 ? 0.3 : pose.x > 0 ? -0.3 : 0;
+  if (t < 3.95) show = false;
+  const e = eExpo(fly);
+  px = lerp(1.9, pose.x, e); py = lerp(-0.9, 0, e); pz = lerp(-9, 0, e);
+  ry = lerp(-Math.PI * 3.0, restRy, eOut(fly)); rx = lerp(0.6, 0.06, e); rz = lerp(-0.5, 0, e);
+  // drift + tap nudges during the demo
+  ry += 0.07 * noise(t * 0.3, 1); rx += 0.05 * noise(t * 0.35, 2); rz += 0.02 * noise(t * 0.22, 3); py += 0.03 * noise(t * 0.4, 4);
+  ry += pose.moving * 0.35 * Math.sign(-pose.x || 1); whip += pose.moving * 0.012;
+  const tr = t - T.rec0;
+  for (const p of L.taps) {
+    const k = tr - p.t + 0.08; if (k < 0 || k > 2) continue;
+    const en = Math.exp(-k * 5) * Math.sin(Math.min(k * 18, Math.PI / 2));
+    rx += (p.y - 0.5) * 0.12 * en; ry += (p.x - 0.5) * -0.12 * en; pz -= (p.swipe ? 0.015 : 0.05) * en;
+  }
+  // ripples on the screen
+  const recent = L.taps.filter((p) => !p.swipe && tr - p.t >= 0 && tr - p.t < 0.6).slice(-4);
+  ripples.forEach((r, j) => { const p = recent[j]; if (!p) { r.material.opacity = 0; return; } const k = (tr - p.t) / 0.6;
+    r.position.x = (p.x - 0.5) * SW; r.position.y = (0.5 - (STATUS / 3 + p.y * 790) / 844) * SH; r.scale.setScalar(0.02 + 0.09 * eOut(k)); r.material.opacity = (1 - k) * 0.9; });
+  const land = T.rec0 - 0.05;
+  flash += pulse(t, land, 7) * 0.08; ca += pulse(t, land, 5) * 0.012;
+  camX += noise(t * 9, 7) * pulse(t, land, 4) * 0.05; camY += noise(t * 9, 8) * pulse(t, land, 4) * 0.05;
+  shock.position.set(px, py, pz - 0.05); { const k = clamp((t - land) / 1.1); shock.scale.setScalar(0.9 + 2.4 * eOut(k)); shock.material.opacity = t > land ? (1 - k) * 0.8 : 0; }
+
+  // buyback: the phone moves left, a SCHIZODIO coin arrives on the right, fees stream across
+  const bk = eInOut((t - T.bb) / 1.3);
+  if (t >= T.bb && D0.buyback) {
+    px = lerp(px, -1.25, bk); py = lerp(py, 0.22, bk); ry = lerp(ry, 0.55, bk); rx = lerp(rx, 0.05, bk); pz = lerp(pz, -0.3, bk);
+  }
+  const coinIn = eBack((t - T.bb - 0.5) / 0.9), coinX = 1.25, coinY = 0.28;
+  let hit = 0;
+  coin.visible = coinGlow.visible = !!D0.buyback && t >= T.bb + 0.4 && t < T.free + 0.6;
+  for (const s of stream) {
+    const k = (t - T.bb - s.t0) / s.dur;
+    const arrive = T.bb + s.t0 + s.dur; hit += pulse(t, arrive, 9) * (t >= arrive ? 1 : 0);
+    s.trail.forEach((sp, j) => {
+      const kk = k - j * 0.035; sp.visible = inBB && kk > 0 && kk < 1;
+      if (!sp.visible) return;
+      const q = eInOut(kk), x0 = px + 0.15 + s.ox * 0.4, y0 = py + s.oy, x2 = coinX, y2 = coinY;
+      const cx = (x0 + x2) / 2, cy = Math.max(y0, y2) + s.lift;
+      sp.position.set((1 - q) ** 2 * x0 + 2 * (1 - q) * q * cx + q * q * x2, (1 - q) ** 2 * y0 + 2 * (1 - q) * q * cy + q * q * y2, 0.25 * Math.sin(q * Math.PI) + (pz + 0.1) * (1 - q));
+      const pop = eBack(kk * 5) * (1 - ss(0.85, 1, kk) * 0.7);
+      sp.scale.setScalar(0.19 * pop * (j ? 1 - j * 0.12 : 1));
+    });
+  }
+  const coinSpin = (t - T.bb) * 1.1 + 4 * (1 - eOut((t - T.bb - 0.5) / 1.4));
+  const freeK = eInOut((t - T.free) / 0.6);
+  coin.position.set(coinX, coinY, -0.1 + freeK * 3); coin.rotation.set(Math.PI / 2 + 0.15 * Math.sin(t * 1.3), 0, 0); coin.rotateOnWorldAxis(new THREE.Vector3(0, 1, 0), coinSpin);
+  coin.scale.setScalar(Math.max(0.001, coinIn) * (1 + 0.06 * Math.min(hit, 2)));
+  coinGlow.position.set(coinX, coinY, -0.4); coinGlow.scale.setScalar((2.6 + 0.5 * Math.min(hit, 2)) * Math.max(0, coinIn)); coinGlow.material.opacity = 0.65 + 0.3 * Math.min(hit, 1.5);
+  // rings: one per burst of arrivals
+  coinRings.forEach((r, j) => { const at0 = T.bb + 2.2 + j * 1.05, k = clamp((t - at0) / 1.2); r.visible = inBB && t > at0 && k < 1; r.position.set(coinX, coinY, -0.05); r.scale.setScalar(0.7 + 1.6 * eOut(k)); r.material.opacity = (1 - k) * 0.85; });
+  if (D0.buyback) flash += pulse(t, T.bb + 0.55, 6) * 0.05, ca += pulse(t, T.bb + 0.55, 5) * 0.008 + 0.0015 * Math.min(hit, 2);
+
+  // free for holders / outro: the phone leaves
+  if (t >= T.free) { const k = eInOut((t - T.free) / 0.7); px = lerp(px, -3.4, k); ry = lerp(ry, 1.2, k); whip += Math.sin(clamp((t - T.free) / 0.7) * Math.PI) * 0.03; }
+  if (t >= T.free + 0.8) show = false;
+  phone.visible = show;
+  phone.position.set(px, py, pz); phone.rotation.set(rx, ry, rz);
+  // light sweeps across the glass: at the landing and every scene change
+  let sw = -1, swa = 0;
+  for (const s0 of [land - 0.1, ...captions.map((c) => c.from - 0.3), ...(D0.buyback ? [T.bb + 0.6] : [])]) { const k = (t - s0) / 0.9; if (k > 0 && k < 1) { sw = -0.4 + k * 2.2; swa = Math.sin(k * Math.PI) * 0.22; } }
+  sweepMat.uniforms.s.value = sw; sweepMat.uniforms.a.value = swa;
+
+  // orbiting coins while "any coin" is on screen
+  const oc = captions.find((c) => c.orbit), ok = oc ? clamp((t - oc.from + 0.3) / 0.8) * (1 - clamp((t - oc.to + 0.4) / 0.6)) : 0;
+  for (const s of orbit) {
+    const u = s.userData, a = u.a + t * 0.55, k = eBack(ok * 1.6 - u.i * 0.04);
+    s.visible = ok > 0; s.position.set(px + Math.cos(a) * u.r * 0.75, py + u.y * 0.9 + 0.05 * Math.sin(t * 2 + u.i), pz + Math.sin(a) * u.r * 0.55);
+    s.scale.setScalar(0.2 * Math.max(0.001, k));
+  }
+
+  // camera: the shot, punch-ins on taps, the buyback arc, a fly-through into the coin
+  let [dist, yaw, pitch, ty] = shotAt(t), tx = 0, roll = 0;
+  if (t < T.rec0) roll = -0.06 * (1 - eOut(fly)) * (t > 3.95 ? 1 : 0);
+  let punch = 0, pX = 0, pY = 0;
+  for (const p of L.taps) { if (p.swipe) continue; const k = tr - p.t + 0.1; if (k < 0 || k > 1.4) continue;
+    const en = Math.sin(clamp(k / 0.18) * Math.PI / 2) * Math.exp(-Math.max(0, k - 0.18) * 3.2);
+    punch += en; pX += en * (px + (p.x - 0.5) * SW); pY += en * (py + (0.5 - (STATUS / 3 + p.y * 790) / 844) * SH); }
+  if (punch > 0) { const w = Math.min(punch, 1); dist -= 0.26 * w; tx = lerp(tx, pX / punch * 0.12, w); ty = lerp(ty, clamp(pY / punch * 0.12, -0.06, 0.08), w); }
+  if (t >= T.bb && D0.buyback) {
+    const k = eInOut((t - T.bb) / 1.4), arc = eInOut((t - T.bb) / 7.5);
+    dist = lerp(dist, lerp(5.9, 5.1, arc), k); yaw = lerp(yaw, lerp(-0.1, 0.14, arc), k); pitch = lerp(pitch, lerp(-0.04, 0.06, arc), k); ty = lerp(ty, 0.12, k); roll = lerp(roll, 0.03 * Math.sin(t * 0.5), k);
+    const z = eInOut((t - (T.free - 0.75)) / 0.75); // fly into the coin
+    if (z > 0 && D0.buyback) { tx = lerp(tx, coinX, z); ty = lerp(ty, coinY, z); dist = lerp(dist, 1.3, z * z); yaw = lerp(yaw, 0, z); pitch = lerp(pitch, 0, z); whip += 0.0; ca += z * 0.02; }
+  }
+  if (t >= T.free) { dist = 5; yaw = 0.04 * Math.sin(t * 0.4); pitch = 0; tx = 0; ty = 0; roll = 0; }
+  const cx0 = tx + dist * Math.sin(yaw) * Math.cos(pitch), cy0 = ty + dist * Math.sin(pitch), cz0 = dist * Math.cos(yaw) * Math.cos(pitch);
+  camera.position.set(cx0 + camX + 0.03 * noise(t * 0.25, 11), cy0 + camY + 0.025 * noise(t * 0.3, 12), cz0);
+  camera.up.set(Math.sin(roll), Math.cos(roll), 0);
+  camera.lookAt(tx + camX * 0.5, ty + camY * 0.5, 0);
+
+  // intro & scene flashes
+  flash += pulse(t, 0.95, 5) * 0.25 + ss(3.85, 4.05, t) * (1 - ss(4.05, 4.5, t)) * 0.35;
+  flash += ss(T.free - 0.15, T.free, t) * (1 - ss(T.free, T.free + 0.4, t)) * 0.18 + ss(T.outro - 0.15, T.outro, t) * (1 - ss(T.outro, T.outro + 0.5, t)) * 0.3;
+  ca += pulse(t, 0.95, 4) * 0.02 + ss(3.6, 4.05, t) * (1 - ss(4.05, 4.6, t)) * 0.03;
+
+  bgMat.uniforms.t.value = t; bgMat.uniforms.amt.value = bgAmt; bgMat.uniforms.blue.value = blue; bgMat.uniforms.flash.value = 0;
+  const gp = new THREE.Vector3(inBB ? coinX : px, inBB ? coinY : py, -9).project(camera);
+  bgMat.uniforms.glow.value.set(gp.x * 0.5 + 0.5, gp.y * 0.5 + 0.5); bgMat.uniforms.glowAmt.value = (show || inBB ? 1 : 0.5) * ss(3.9, 5, t);
+  pMat.uniforms.t.value = t; pMat.uniforms.flow.value = flowV; pMat.uniforms.amt.value = ss(0.1, 0.8, t); pMat.uniforms.blue.value = blue;
+  bloom.strength = 0.5 + pulse(t, land, 3) * 0.5 + 0.12 * Math.min(hit, 2);
+  fx.uniforms.ca.value = ca; fx.uniforms.whip.value = whip;
+  renderer.setRenderTarget(bgRT); renderer.render(bgScene, bgCam); renderer.setRenderTarget(null);
+  composer.render();
+
+  // ── 2D layer
+  g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.filter = 'none';
+  g.drawImage(renderer.domElement, 0, 0);
+
+  // intro: a flare sweeps in, the logo melts down into view, the name, then a zoom through
+  if (t < 4.6) {
+    const zt = ss(3.7, 4.4, t), zs = 1 + 2.4 * zt * zt, za = 1 - ss(3.9, 4.4, t);
+    const lk = clamp((t - 0.95) / 0.9), sz = 330 * U * (1.2 - 0.2 * eBack(lk * 1.2)) * zs;
+    flare(lerp(-W * 0.2, W / 2, eOut((t - 0.3) / 0.65)), H * 0.41, ss(0.3, 0.6, t) * (1 - ss(1.2, 2.2, t)) * 1.1, '140,200,255', 1.4);
+    if (t > 0.95) {
+      g.save(); g.translate(W / 2, H * 0.41); g.scale(1, 1);
+      if (zt > 0) g.filter = `blur(${(zt * 22 * U).toFixed(1)}px)`;
+      g.beginPath(); g.rect(-sz, -sz / 2, sz * 2, sz * eOut(lk * 1.4) + 4); g.clip(); // melts down into view
+      g.shadowColor = `rgba(${TH.logo},.7)`; g.shadowBlur = (60 + 40 * Math.sin(t * 3)) * U;
+      splitImage(A.melt, A.meltR, A.meltC, 0, 0, sz, sz, za, 34 * U * pulse(t, 0.95, 4) + 16 * U * zt);
+      g.restore();
+    }
+    const nk = clamp((t - 1.55) / 0.9);
+    if (nk > 0) {
+      g.save(); g.globalAlpha = eOut(nk) * za; g.textAlign = 'center'; g.translate(W / 2, H * 0.71); g.scale(zs, zs);
+      if (zt > 0 || nk < 1) g.filter = `blur(${((1 - eOut(nk)) * 14 * U + zt * 18 * U).toFixed(1)}px)`;
+      g.font = `900 ${118 * U}px ${DISPLAY}`; g.letterSpacing = `${(10 + 40 * (1 - eOut(nk))) * U}px`;
+      g.shadowColor = 'rgba(120,180,255,.5)'; g.shadowBlur = 40 * U; g.fillStyle = '#fff'; g.fillText('MELTING FACE', 0, 0);
+      const kk = eOut((t - 2.25) / 0.7);
+      g.globalAlpha = kk * za; g.font = `700 ${34 * U}px ${DISPLAY}`; g.letterSpacing = `${(18 + 20 * (1 - kk)) * U}px`;
+      const gr = g.createLinearGradient(-320 * U, 0, 320 * U, 0); g.fillStyle = '#ffffff'; g.shadowColor = 'rgba(255,255,255,.45)';
+      g.fillText(D0.label, 0, 92 * U);
+      g.restore();
+    }
+  }
+
+  // captions during the demo
+  for (const c of captions) caption(c, clamp((t - c.from) / 1.0), clamp((t - (c.to - 0.45)) / 0.45), t);
+
+  // buyback captions
+  if (D0.buyback && t >= T.bb + 0.7 && t < T.free + 0.3) {
+    const p = clamp((t - T.bb - 0.7) / 1.1), q = clamp((t - T.free + 0.35) / 0.4);
+    caption({ kicker: 'THE MELTING FACE BUYBACK', title: D0.buyback.title, side: 'center', y: H * 0.79, size: 96 }, p, q, t);
+    const sp = clamp((t - T.bb - 3.0) / 1.0);
+    if (sp > 0 && q < 1) {
+      g.save(); g.globalAlpha = eOut(sp) * (1 - q); g.textAlign = 'center'; g.font = `500 ${36 * U}px ${UI}`; g.fillStyle = 'rgba(228,236,255,.85)';
+      D0.buyback.sub.forEach((l, j) => g.fillText(l, W / 2, H * 0.935 + j * 48 * U + (1 - eOut(sp)) * 16 * U));
+      g.restore();
+    }
+    // flare on the coin as fees land
+    const cp = new THREE.Vector3(coinX, coinY, 0).project(camera);
+    flare((cp.x * 0.5 + 0.5) * W, (0.5 - cp.y * 0.5) * H, 0.25 * Math.min(hit, 2) + 0.6 * pulse(t, T.bb + 0.55, 3), '90,170,255', 1.1);
+  }
+
+  // free for Schizodio holders
+  if (D0.free && t >= T.free - 0.1 && t < T.outro + 0.4) {
+    const k = clamp((t - T.free - 0.15) / 0.9), q = clamp((t - T.outro + 0.3) / 0.45), e2 = eBack(k), s2 = 560 * U * e2;
+    if (k > 0) {
+      g.save(); g.globalAlpha = 1 - q; g.translate(W * 0.3, H * 0.5 + 12 * U * Math.sin(t * 2.2)); g.rotate(0.05 * Math.sin(t * 1.4));
+      g.shadowColor = 'rgba(0,160,255,.75)'; g.shadowBlur = 90 * U; g.drawImage(A.schizo, -s2 / 2, -s2 / 2, s2, s2); g.restore();
+      flare(W * 0.3, H * 0.5, pulse(t, T.free + 0.2, 3) * 0.9, '80,170,255', 1.2);
+    }
+    caption({ ...D0.free, side: 'right', size: 120 }, clamp((t - T.free - 0.3) / 1.0), q, t);
+  }
+
+  // outro: the mark, the name, the address
+  if (t >= T.outro - 0.1) {
+    const k = clamp((t - T.outro) / 1.0), s3 = 260 * U * eBack(k);
+    g.save(); g.translate(W / 2, H * 0.34);
+    g.shadowColor = `rgba(${TH.logo},.75)`; g.shadowBlur = (70 + 30 * Math.sin(t * 3)) * U;
+    if (k > 0) splitImage(A.melt, A.meltR, A.meltC, 0, 0, s3, s3, 1, 26 * U * pulse(t, T.outro, 4));
+    g.restore();
+    const nk = eOut((t - T.outro - 0.4) / 0.9), uk = eOut((t - T.outro - 1.2) / 0.9);
+    g.save(); g.textAlign = 'center';
+    g.globalAlpha = nk; g.font = `900 ${112 * U}px ${DISPLAY}`; g.letterSpacing = `${(8 + 30 * (1 - nk)) * U}px`; g.fillStyle = '#fff'; g.shadowColor = 'rgba(120,180,255,.5)'; g.shadowBlur = 40 * U;
+    g.fillText('MELTING FACE', W / 2, H * 0.6);
+    g.font = `700 ${32 * U}px ${DISPLAY}`; g.letterSpacing = `${18 * U}px`;
+    g.fillStyle = '#ffffff';
+    g.fillText(D0.label, W / 2, H * 0.6 + 78 * U);
+    // the address in a glowing pill with a light running round its edge
+    g.globalAlpha = uk; g.letterSpacing = '0px'; g.font = `700 ${46 * U}px ${DISPLAY}`;
+    const label = 'schizod.io/market', tw = g.measureText(label).width + 110 * U, bh = 104 * U, bx = W / 2 - tw / 2, by = H * 0.76 + (1 - uk) * 30 * U;
+    g.shadowBlur = 0; g.fillStyle = 'rgba(10,14,30,.75)'; g.beginPath(); g.roundRect(bx, by, tw, bh, bh / 2); g.fill();
+    const ang = t * 2.4, rg = g.createConicGradient(ang, W / 2, by + bh / 2); rg.addColorStop(0, PINK); rg.addColorStop(0.33, CYAN); rg.addColorStop(0.66, GREEN); rg.addColorStop(1, PINK);
+    g.strokeStyle = rg; g.lineWidth = 4 * U; g.shadowColor = CYAN; g.shadowBlur = 30 * U; g.stroke();
+    g.fillStyle = '#fff'; g.shadowBlur = 20 * U; g.textBaseline = 'middle'; g.fillText(label, W / 2, by + bh / 2 + 2 * U);
+    g.restore();
+    flare(W / 2, H * 0.34, pulse(t, T.outro + 0.05, 3) * 1.0, '255,120,190', 1.3);
+  }
+
+  // flashes, grain, vignette, the final fade
+  if (flash > 0.002) { g.save(); g.globalCompositeOperation = 'lighter'; g.fillStyle = `rgba(255,255,255,${Math.min(0.9, flash)})`; g.fillRect(0, 0, W, H); g.restore(); }
+  g.save(); g.globalCompositeOperation = 'overlay'; g.globalAlpha = 0.018; g.fillStyle = g.createPattern(grains[i % 4], 'repeat'); g.translate((i * 137) % 512, (i * 71) % 512); g.fillRect(-512, -512, W + 1024, H + 1024); g.restore();
+  g.drawImage(vignette, 0, 0);
+  const fade = ss(T.total - 0.6, T.total, t) + (1 - ss(0, 0.35, t));
+  if (fade > 0) { g.fillStyle = `rgba(0,0,0,${clamp(fade)})`; g.fillRect(0, 0, W, H); }
+  return out.toDataURL('image/jpeg', 0.94);
+};
+window.ready = true;
+</script>
+</body>
+</html>

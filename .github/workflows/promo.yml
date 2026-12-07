@@ -1,0 +1,160 @@
+# The promo adverts (promo/): Playwright records a demo on the live site, three.js and a 2D canvas
+# make the advert round it (a modern phone, captions, the buyback), ffmpeg makes the MP4.
+# Started by hand: demos is which adverts (maker = Memecoin Maker, web = Spiderwebs on SCHIZODIO,
+# nft = the NFT market).
+#   record  one job per advert: the demo frame by frame, uploaded for the render jobs
+#   preview every 30th frame of the advert as contact sheets, for a quick look
+#   render  each advert's frames split over 12 machines side by side (a frame takes seconds on a
+#           software GPU: one machine alone would run past GitHub's job limit)
+#   encode  the parts joined into promo-<demo>.mp4
+name: Promo video
+on:
+  workflow_dispatch:
+    inputs:
+      demos:
+        description: 'Adverts to make, as a JSON list'
+        default: '["maker","web","nft"]'
+      from_run:
+        description: 'Reuse the recordings of this earlier run (its id) instead of recording again'
+        default: ''
+      shards:
+        description: 'Which of the 12 parts to draw, as a JSON list'
+        default: '[0,1,2,3,4,5,6,7,8,9,10,11]'
+      frames_run:
+        description: 'Reuse the drawn parts of this earlier run (its id); only the parts in shards are drawn again'
+        default: ''
+      preview:
+        description: 'Make the preview stills too (yes/no)'
+        default: 'yes'
+      themes:
+        description: 'Colour themes, as a JSON list (purple blue green red gold mono)'
+        default: '["purple"]'
+      render:
+        description: 'Render the full videos (yes), or only the preview stills (no)'
+        default: 'yes'
+permissions:
+  contents: read
+  actions: read
+env:
+  SHARDS: 12
+jobs:
+  record:
+    strategy:
+      fail-fast: false
+      matrix:
+        demo: ${{ fromJSON(inputs.demos) }}
+    if: ${{ inputs.from_run == '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: promo
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save --no-package-lock playwright@1.65.2
+      - run: npx playwright install --with-deps chromium
+      - run: node promo/record.mjs
+        timeout-minutes: 80
+        env:
+          DEMO: ${{ matrix.demo }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shots-${{ matrix.demo }}
+          path: |
+            promo/out/log.json
+            promo/out/shots
+          retention-days: 1
+          compression-level: 0
+
+  preview:
+    needs: record
+    if: ${{ !cancelled() && needs.record.result != 'cancelled' && inputs.preview == 'yes' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        demo: ${{ fromJSON(inputs.demos) }}
+        theme: ${{ fromJSON(inputs.themes) }}
+        kind: [preview]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps: &render
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: promo
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save --no-package-lock playwright@1.65.2 three@0.187.0
+      - run: npx playwright install --with-deps chromium
+      - run: sudo apt-get install -y ffmpeg
+      - uses: actions/download-artifact@v4
+        with:
+          name: shots-${{ matrix.demo }}
+          path: promo/out
+          run-id: ${{ inputs.from_run || github.run_id }}
+          github-token: ${{ github.token }}
+      - run: node promo/render.mjs
+        env:
+          EVERY: ${{ matrix.kind == 'preview' && '30' || '' }}
+          SHARD: ${{ matrix.shard }}
+          THEME: ${{ matrix.theme }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.kind == 'preview' && format('preview-{0}-{1}', matrix.demo, matrix.theme) || format('frames-{0}-{1}-{2}', matrix.demo, matrix.theme, matrix.shard) }}
+          path: ${{ matrix.kind == 'preview' && 'promo/out/preview/sheet-*.jpg' || 'promo/out/frames' }}
+          retention-days: 1
+          compression-level: 0
+
+  render:
+    needs: record
+    if: ${{ !cancelled() && needs.record.result != 'cancelled' && inputs.render == 'yes' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        demo: ${{ fromJSON(inputs.demos) }}
+        theme: ${{ fromJSON(inputs.themes) }}
+        shard: ${{ fromJSON(inputs.shards) }}
+        kind: [frames]
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps: *render
+
+  encode:
+    needs: render
+    if: ${{ !cancelled() && inputs.render == 'yes' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        demo: ${{ fromJSON(inputs.demos) }}
+        theme: ${{ fromJSON(inputs.themes) }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: sudo apt-get install -y ffmpeg
+      - uses: actions/download-artifact@v4
+        if: ${{ inputs.frames_run != '' }}
+        with:
+          pattern: frames-${{ matrix.demo }}-${{ matrix.theme }}-*
+          path: frames
+          merge-multiple: true
+          run-id: ${{ inputs.frames_run }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: frames-${{ matrix.demo }}-${{ matrix.theme }}-*
+          path: frames
+          merge-multiple: true
+      - name: Check every frame is there (a gap would cut the video short)
+        run: |
+          n=$(ls frames | wc -l); echo "$n frames"
+          missing=$(for i in $(seq 1 "$n"); do f=$(printf 'frames/%05d.jpg' "$i"); [ -f "$f" ] || echo "$i"; done | head -5)
+          if [ "$n" -eq 0 ] || [ -n "$missing" ]; then echo "::error::frames missing, first gaps at: $missing"; exit 1; fi
+      - run: |
+          ffmpeg -v error -y -framerate 60 -i frames/%05d.jpg -c:v libx264 -profile:v high -crf 13 -preset slow -pix_fmt yuv420p -r 60 -movflags +faststart promo-${{ matrix.demo }}-${{ matrix.theme }}.mp4
+          ls -l promo-${{ matrix.demo }}-${{ matrix.theme }}.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: promo-${{ matrix.demo }}-${{ matrix.theme }}
+          path: promo-${{ matrix.demo }}-${{ matrix.theme }}.mp4
+          compression-level: 0
