@@ -153,6 +153,12 @@ jobs:
       - run: |
           ffmpeg -v error -y -framerate 60 -i frames/%05d.jpg -c:v libx264 -profile:v high -crf 13 -preset slow -pix_fmt yuv420p -r 60 -movflags +faststart promo-${{ matrix.demo }}-${{ matrix.theme }}.mp4
           ls -l promo-${{ matrix.demo }}-${{ matrix.theme }}.mp4
+          ffmpeg -v error -y -i promo-${{ matrix.demo }}-${{ matrix.theme }}.mp4 -vf scale=1920:1080:flags=lanczos -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -movflags +faststart x-${{ matrix.demo }}-${{ matrix.theme }}.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: x-${{ matrix.demo }}-${{ matrix.theme }}
+          path: x-${{ matrix.demo }}-${{ matrix.theme }}.mp4
+          compression-level: 0
       - uses: actions/upload-artifact@v4
         with:
           name: promo-${{ matrix.demo }}-${{ matrix.theme }}
