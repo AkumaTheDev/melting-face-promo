@@ -49,6 +49,8 @@ await context.route('**/assets/*.js', async (route) => {
 
 const page = await context.newPage();
 const cdp = await context.newCDPSession(page);
+// Pin the screen to DSF device pixels a CSS pixel: the last runs came out at 390x790 (1x).
+await cdp.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: DSF, mobile: true });
 await cdp.send('Animation.enable');
 
 const DEMO = process.env.DEMO || 'maker'; // maker | web | nft
@@ -69,6 +71,7 @@ async function shoot() {
   // which never comes while its clock is frozen.
   const { data } = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 93 });
   fs.writeFileSync(path.join(SHOTS, String(++frame).padStart(5, '0') + '.jpg'), Buffer.from(data, 'base64'));
+  if (frame === 1) try { const b = Buffer.from(data, 'base64'); let i = 2; while (i < b.length && !(b[i] === 0xff && (b[i + 1] & 0xf0) === 0xc0 && b[i + 1] !== 0xc4)) i += 2 + b.readUInt16BE(i + 2); console.log(`record: frames are ${b.readUInt16BE(i + 7)}x${b.readUInt16BE(i + 5)}, dpr ${await page.evaluate(() => devicePixelRatio)}`); } catch { /* only a log line */ }
   const real = Date.now() - last; last = Date.now();
   if (frame % 60 === 0) console.log(`record: frame ${frame}, ${real} ms/frame, rate ${rate.toFixed(3)}, ${((Date.now() - T0) / 1000).toFixed(0)} s in`);
   if (frame >= MAX) throw new Error('promo test: frame cap reached');
