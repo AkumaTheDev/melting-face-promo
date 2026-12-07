@@ -74,8 +74,8 @@ async function shoot() {
   if (frame >= MAX) throw new Error('promo test: frame cap reached');
   // Some screens (the NFT market's 3D holo card) take seconds a frame at 2x in software: after a
   // few slow frames the page drops to 1x (4x fewer pixels; the advert shows the screen at half size).
-  slow = real > 1500 ? slow + 1 : 0;
-  if (slow >= 5 && dsfNow > 1) {
+  slow = real > 3000 ? slow + 1 : 0;
+  if (slow >= 10 && dsfNow > 1) { // a long stall only: the webs stay sharp at 2x
     dsfNow = 1; slow = 0;
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: true });
     console.log(`record: frames slow (${real} ms), now at 1x from frame ${frame}`);
@@ -213,14 +213,24 @@ const mapMid = () => page.evaluate(() => {
   const r = document.querySelector('.sw-labels').parentElement.getBoundingClientRect();
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 });
-async function flyTo(row) {
+// which: a holder's rank (0 = the biggest), 'creator' or 'dead'.
+async function flyTo(which) {
   if (!(await page.locator(SIDE).count())) { await tap('button.sw-holders:not(.sw-play-btn)'); await hold(1.0); }
   // the row may be further down the list: more rows, scrolled into view (no frames pass)
-  const ok = await page.evaluate((sel) => {
-    for (let k = 0; k < 12 && !document.querySelector(sel); k++) document.querySelector('.sw-more')?.click();
-    const el = document.querySelector(sel); el?.scrollIntoView({ block: 'center' }); return !!el;
-  }, row);
-  if (!ok) { console.log('record: no row', row); return false; }
+  const idx = await page.evaluate((which) => {
+    const find = () => {
+      const rows = [...document.querySelectorAll('.sw-side button.sw-row')];
+      const k = typeof which === 'number' ? (rows[which] ? which : -1)
+        : rows.findIndex((r) => [...r.querySelectorAll('em')].some((e) => e.textContent.trim() === which));
+      return [rows, k];
+    };
+    let [rows, k] = find();
+    for (let n = 0; n < 12 && k < 0 && document.querySelector('.sw-more'); n++) { document.querySelector('.sw-more').click(); [rows, k] = find(); }
+    if (k >= 0) rows[k].scrollIntoView({ block: 'center' });
+    return k;
+  }, which);
+  if (idx < 0) { console.log('record: no row for', which); return false; }
+  const row = `${SIDE} button.sw-row >> nth=${idx}`;
   await hold(0.4);
   await tap(row);
   await hold(0.6);
@@ -256,7 +266,7 @@ async function web() {
   await hold(1.0);
   // a big holder: flown to, tapped (its ties light up), then pulled back to see them all lit
   mark('lit');
-  if (await flyTo(`${SIDE} button.sw-row >> nth=1`)) {
+  if (await flyTo(1)) {
     const m = await mapMid();
     await tapAt(m.x, m.y);
     await hold(1.6);
@@ -267,7 +277,7 @@ async function web() {
   }
   // the creator's egg: tapped until it cracks open and hatches
   mark('egg');
-  if (await flyTo(`${SIDE} button.sw-row:has(em.held:text-is("creator"))`)) {
+  if (await flyTo('creator')) {
     await zoom(-500, 0.8);
     await hold(0.6);
     const m = await mapMid();
@@ -276,7 +286,7 @@ async function web() {
   }
   // the dead wallet: the burning skull
   mark('dead');
-  if (await flyTo(`${SIDE} button.sw-row:has(em:text-is("dead"))`)) {
+  if (await flyTo('dead')) {
     await zoom(-400, 0.8);
     await hold(1.4);
     await drag(W * 0.15, H * 0.82, W * 0.7, H * 0.8, 2.2); // round the skull
@@ -284,7 +294,7 @@ async function web() {
   }
   // pull the silk apart and watch it rebuild
   mark('pull');
-  if (await flyTo(`${SIDE} button.sw-row >> nth=0`)) {
+  if (await flyTo(0)) {
     const m = await mapMid();
     await drag(m.x + 6, m.y + 6, Math.min(W - 24, m.x + 150), Math.min(H - 130, m.y + 220), 1.3);
     await hold(0.5);
