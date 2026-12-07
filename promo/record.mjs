@@ -97,7 +97,9 @@ async function offCamera(test, ms = 120000, arg, settle = 1200) {
   await sleep(settle);
   // The site loads on real time; only now is its clock frozen and stepped frame by frame.
   if (!clockOn) { await page.clock.install(); clockOn = true; }
-  await page.clock.pauseAt(Date.now() + 50);
+  // The page's clock can be ahead of real time (frames stepped it on): never ask it to go back.
+  const pageNow = await page.evaluate(() => Date.now()).catch(() => 0);
+  await page.clock.pauseAt(Math.max(Date.now(), pageNow) + 50);
   console.log('record: on camera', ((Date.now() - T0) / 1000).toFixed(0), 's in');
   last = Date.now();
 }
