@@ -522,7 +522,7 @@ window.draw = async (i) => {
   for (const p of L.taps) {
     const k = tr - p.t + 0.08; if (k < 0 || k > 2) continue;
     const en = Math.exp(-k * 5) * Math.sin(Math.min(k * 18, Math.PI / 2));
-    const g = D0.calm ? 0.15 : 1;
+    const g = D0.calm ? 0 : 1; // calm: the phone never moves on a touch
     rx += (p.y - 0.5) * 0.12 * g * en; ry += (p.x - 0.5) * -0.12 * g * en; pz -= (p.swipe ? 0.015 : 0.05) * g * en;
   }
   // ripples on the screen
@@ -589,7 +589,7 @@ window.draw = async (i) => {
   for (const p of L.taps) { if (p.swipe) continue; const k = tr - p.t + 0.1; if (k < 0 || k > 1.4) continue;
     const en = Math.sin(clamp(k / 0.18) * Math.PI / 2) * Math.exp(-Math.max(0, k - 0.18) * 3.2);
     punch += en; pX += en * (px + (p.x - 0.5) * SW); pY += en * (py + (0.5 - (STATUS / 3 + p.y * 790) / 844) * SH); }
-  if (punch > 0 && D0.calm) punch *= 0.25; // calm: a breath in, not a jolt
+  if (D0.calm) punch = 0; // calm: no zoom on a touch either
   if (punch > 0) { const w = Math.min(punch, 1); dist -= 0.26 * w; tx = lerp(tx, pX / punch * 0.12, w); ty = lerp(ty, clamp(pY / punch * 0.12, -0.06, 0.08), w); }
   if (t >= T.bb && D0.buyback) {
     const k = eInOut((t - T.bb) / 1.4), arc = eInOut((t - T.bb) / 7.5);

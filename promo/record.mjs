@@ -118,7 +118,7 @@ async function shoot() {
   // Some screens (the NFT market's 3D holo card) take seconds a frame at 2x in software: after a
   // few slow frames the page drops to 1x (4x fewer pixels; the advert shows the screen at half size).
   slow = real > 3000 ? slow + 1 : 0;
-  if (slow >= 10 && dsfNow > 1) { // a long stall only: the webs stay sharp at 2x
+  if (slow >= 10 && dsfNow > 1 && !process.env.KEEP_SHARP) { // a long stall only: the webs stay sharp at 2x
     dsfNow = 1; slow = 0;
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: true });
     console.log(`record: frames slow (${real} ms), now at 1x from frame ${frame}`);

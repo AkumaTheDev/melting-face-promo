@@ -45,7 +45,7 @@ jobs:
         demo: ${{ fromJSON(inputs.demos) }}
     if: ${{ inputs.from_run == '' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 345
     steps:
       - uses: actions/checkout@v4
         with:
@@ -56,9 +56,12 @@ jobs:
       - run: npm install --no-save --no-package-lock playwright@1.65.2
       - run: npx playwright install --with-deps chromium
       - run: node promo/record.mjs
-        timeout-minutes: 80
+        timeout-minutes: 330
         env:
           DEMO: ${{ matrix.demo }}
+          # Spiderwebs stays at full sharpness however slow its webs are to draw (a long recording)
+          KEEP_SHARP: ${{ matrix.demo == 'web' && '1' || '' }}
+          BUDGET_MIN: ${{ matrix.demo == 'web' && '320' || '70' }}
       - uses: actions/upload-artifact@v4
         with:
           name: shots-${{ matrix.demo }}
