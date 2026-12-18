@@ -508,7 +508,8 @@ async function launch() {
   await hold(0.1);
   await drag(W * 0.66, H * 0.44, W * 0.36, H * 0.36, 0.8);
   mark('traits');
-  if (await tryTap('.flip-btn')) await hold(2.0);
+  // the rank and traits fully in (waited for off camera) before the back is filmed
+  if (await tryTap('.flip-btn')) { await ready(); await hold(2.0); }
   else await hold(1.2);
 }
 
