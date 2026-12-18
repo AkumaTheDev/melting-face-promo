@@ -32,12 +32,12 @@ const musicEnd = ev.total - 0.3;
   const lp = [0, 0, 0, 0, 0, 0, 0, 0], ph = new Float64Array(32);
   for (let i = 0; i < N; i++) {
     const t = i / SR;
-    const vol = 0.055 * ss(0.0, 2.6, t) * (1 - 0.35 * ss(ev.rise - 0.4, ev.rise, t) * (1 - ss(ev.rise, ev.land + 0.4, t))) * (1 - ss(musicEnd - 2.5, musicEnd, t));
+    const vol = 0.055 * ss(0.0, 1.0, t) * (1 - 0.35 * ss(ev.rise - 0.4, ev.rise, t) * (1 - ss(ev.rise, ev.land + 0.4, t))) * (1 - ss(musicEnd - 2.5, musicEnd, t));
     if (vol <= 0) continue;
     const pos = t / (BAR * 2), c = Math.floor(pos) % 4, f = pos - Math.floor(pos), next = (c + 1) % 4;
     const xf = ss(0.92, 1, f); // crossfade into the next chord
     // the filter opens over the advert and breathes with the bar
-    const cut = 0.035 + 0.05 * ss(0, ev.land, t) + 0.03 * ss(ev.bb, ev.outro, t) + 0.012 * Math.sin(t * TAU / BAR);
+    const cut = 0.035 + 0.05 * ss(0, ev.land, t) + 0.03 * ss(ev.land, ev.outro, t) + 0.012 * Math.sin(t * TAU / BAR);
     let sl = 0, sr = 0;
     for (let v = 0; v < 4; v++) for (const [ci, w] of [[c, 1 - xf], [next, xf]]) {
       if (w < 0.001) continue;
@@ -90,7 +90,7 @@ function noiseHit(t, len, g, tone, send = 0.2, pan = 0) {
 }
 kicks.forEach((t, k) => {
   if (t > ev.outro + 0.1) return;
-  const quiet = t > ev.bb && t < ev.bb + BAR ? 0.0 : 1; // a breath as the buyback starts
+  const quiet = ev.bb != null && t > ev.bb && t < ev.bb + BAR ? 0.0 : 1; // a breath as the buyback starts
   const build = t > ev.outro - BAR ? 0.6 : 1;
   kick(t, 0.9 * quiet * build);
   if (k % 2 === 1) noiseHit(t, 0.22, 0.09 * quiet, 0.35, 0.35);
@@ -101,8 +101,8 @@ function pluck(t, midi, g, pan = 0) {
   const i0 = at(t), f = hz(midi);
   for (let j = 0; j < SR * 0.6; j++) { const x = j / SR, a = Math.exp(-x * 7) * g * Math.min(1, j / 60); const s = (Math.sin(TAU * f * x) + 0.3 * Math.sin(TAU * f * 2 * x) * Math.exp(-x * 14)) * a; add(i0 + j, s * (1 - pan), s * (1 + pan), 0.45); }
 }
-for (let t = beatStart + BAR * 2, k = 0; t < ev.outro - 0.2; t += BEAT / 2, k++) {
-  if (t < ev.account) continue;
+for (let t = beatStart + BAR, k = 0; t < ev.outro - 0.2; t += BEAT / 2, k++) {
+  if (ev.account != null && t < ev.account) continue;
   const ch = CHORDS[chordAt(t)], n = ch[[0, 2, 1, 3, 2, 1, 3, 2][k % 8]] + 12;
   pluck(t, n, 0.035, (k % 2 ? 0.35 : -0.35));
 }
@@ -150,21 +150,21 @@ function chime(t, notes, g) {
     for (let j = 0; j < SR * 2.2; j++) { const x = j / SR, a = Math.exp(-x * 2.2) * g * w * Math.min(1, j / 40); const s = (Math.sin(TAU * f * x) + 0.4 * Math.sin(TAU * f * 2.76 * x) * Math.exp(-x * 5)) * a; add(i0 + j, s, s, 0.7); }
   }
 }
-riser(Math.max(0.1, ev.rise - 1.6), ev.rise, 0.22);
+riser(0.05, ev.rise, 0.22);
 impact(ev.rise, 0.6);
 whoosh(ev.rise + 0.05, 0.22, 1.0, 1);
 impact(ev.land, 0.35);
 for (const t of ev.scenes.slice(1)) whoosh(t - 0.55, 0.11, 0.75, Math.sign(Math.sin(t * 7.3)) || 1);
 for (const t of ev.taps) { const i0 = at(t); for (let j = 0; j < SR * 0.06; j++) { const x = j / SR, s = (Math.sin(TAU * 1900 * x) * 0.6 + (rnd() * 2 - 1) * 0.4) * Math.exp(-x * 90) * 0.09; add(i0 + j, s, s, 0.15); } }
 for (const t of ev.swipes) whoosh(t, 0.035, 0.45, 1);
-chime(ev.google + 1.25, [[88, 1], [95, 0.6], [100, 0.35]], 0.05);
+if (ev.google != null) chime(ev.google + 1.25, [[88, 1], [95, 0.6], [100, 0.35]], 0.05);
 // buyback: a coin ping for every fee that lands
 ev.coinHits.forEach((t, k) => { const m = [96, 98, 100, 103, 105][k % 5]; const i0 = at(t), f = hz(m); for (let j = 0; j < SR * 0.35; j++) { const x = j / SR, s = (Math.sin(TAU * f * x) + 0.5 * Math.sin(TAU * f * 2.4 * x)) * Math.exp(-x * 14) * 0.018; add(i0 + j, s * (k % 2 ? 0.7 : 1.3), s * (k % 2 ? 1.3 : 0.7), 0.5); } });
-whoosh(ev.bb - 0.3, 0.16, 0.9, -1);
+if (ev.bb != null) whoosh(ev.bb - 0.3, 0.16, 0.9, -1);
 // the outro: a riser, the hit, the logo chime, the last chord ringing out
-riser(ev.outro - 2.2, ev.outro, 0.26);
+riser(ev.outro - 1.6, ev.outro, 0.26);
 impact(ev.outro, 0.7);
-chime(ev.outro + 2.3, [[69, 1], [76, 0.7], [81, 0.5], [88, 0.3]], 0.06);
+chime(ev.outro + 1.65, [[69, 1], [76, 0.7], [81, 0.5], [88, 0.3]], 0.06);
 {
   const ph = new Float64Array(8);
   for (let i = at(ev.outro); i < N; i++) {

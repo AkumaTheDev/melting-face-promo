@@ -240,14 +240,10 @@ const words = (line) => line.split(' ').map((w) => ({ text: w.replace(/\*/g, '')
 
 // The scenes: a headline over each part of the demo (times from record.mjs's marks).
 const SCENES = (at, rec) => [
-  { from: at('board', 0.3) + 0.15, kicker: 'MELTING FACE', title: ['The NFT market', 'for *Starknet.*'], sub: "Schizodio and Starknet's collections, in one place." },
-  { from: at('login', 6), kicker: 'NO WALLET? NO PROBLEM', title: ['Log in', 'with *Google.*'], sub: 'Or Discord. It makes you a Starknet account — no app, no seed phrase.', callout: true },
-  { from: at('account', 11) + 0.3, kicker: 'YOUR ACCOUNT', title: ['A Starknet account', 'in *seconds.*'], sub: 'Ready to buy, sell and make offers.' },
-  { from: at('listed', 15), kicker: 'BUY · SELL · OFFER', title: ['Find', '*the one.*'], sub: 'Listings, offers on single NFTs and on whole collections.' },
-  { from: at('item', 20), kicker: 'HOLO CARDS', title: ['Hold it', '*in your hand.*'], sub: 'Every NFT on a card that tilts and catches the light.' },
-  { from: at('traits', 24), kicker: 'RARITY', title: ['Flip it.', '*See its rank.*'], sub: 'Its rarity rank and every trait, rarest first.' },
-  { from: at('buy', 28), kicker: 'CREATORS PAID', title: ['Royalties on', '*every sale.*'], sub: 'Creators are paid every time their art sells.' },
-  { from: at('activity', 33), kicker: 'LIVE FROM THE CHAIN', title: ['Every sale.', '*Live.*'], sub: 'Sales, listings and offers, straight from Starknet.' },
+  { from: at('board', 0) + 0.1, kicker: 'MELTING FACE', title: ['The NFT market', 'for *Starknet.*'] },
+  { from: at('listed', 4.5), kicker: 'BUY · SELL · OFFER', title: ['Find', '*the one.*'] },
+  { from: at('item', 6.4), kicker: 'HOLO CARDS', title: ['Hold it', '*in your hand.*'] },
+  { from: at('traits', 9.3), kicker: 'RARITY', title: ['Flip it.', '*See its rank.*'] },
 ];
 // One headline block at the top. p: 0→1 coming in, q: 0→1 going out.
 function headline(c, p, q, t, y0 = 170 * U) {
@@ -337,18 +333,19 @@ window.init = async (log) => {
 
   // timeline (seconds of the finished video)
   const FPS = log.fps, rec = log.frames / FPS, m = log.marks || {};
-  T.fps = FPS; T.rise = 3.3; T.rec0 = 4.4; T.recEnd = T.rec0 + rec; T.bb = T.recEnd; T.outro = T.bb + 7.2; T.total = T.outro + 6.2;
+  // Never longer than 20 s: the intro 2.1 s, the demo (cut if it runs long), the outro 4.4 s.
+  T.fps = FPS; T.rise = 1.4; T.rec0 = 2.1; T.recEnd = T.rec0 + Math.min(rec, 19.6 - 4.4 - 2.1); T.bb = 1e9; T.outro = T.recEnd; T.total = T.outro + 4.4;
   const at = (k, d) => T.rec0 + (m[k] ?? d);
   const plan = SCENES(at, rec);
-  for (let i = 0; i < plan.length; i++) { const c = plan[i]; if (i) c.from = Math.max(c.from, plan[i - 1].from + 3.0); }
+  for (let i = 0; i < plan.length; i++) { const c = plan[i]; if (i) c.from = Math.max(c.from, plan[i - 1].from + 2.1); }
   for (let i = 0; i < plan.length; i++) plan[i].to = i + 1 < plan.length ? plan[i + 1].from - 0.05 : T.recEnd - 0.1;
-  scenes = plan.filter((c) => c.from < T.recEnd - 1.5);
-  T.google = at('google', 9); T.account = at('account', 11);
+  scenes = plan.filter((c) => c.from < T.recEnd - 1.0);
+  T.google = 1e9; T.account = 1e9; // no login scene
 
   // the buyback: fees stream from the phone up into the SCHIZODIO coin
   const feeTok = ['strk', 'eth', 'usdc', 'strk', 'brother', 'wbtc', 'strk', 'lords', 'slay', 'eth'];
   const feeTex = feeTok.map((n) => discTexture(A.tok[n], '#7dffc0'));
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 0; i++) {
     const trail = [];
     for (let j = 0; j < 6; j++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: feeTex[i % feeTex.length], transparent: true, depthWrite: false, opacity: j ? 0.3 / j : 1, blending: j ? THREE.AdditiveBlending : THREE.NormalBlending })); s.visible = false; scene.add(s); trail.push(s); }
     stream.push({ trail, t0: 1.2 + i * 0.1 + hash(i) * 0.08, dur: 0.85 + hash(i + 3) * 0.3, ox: (hash(i + 7) - 0.5) * 0.6, lift: (hash(i + 2) - 0.5) * 1.4 });
@@ -374,7 +371,7 @@ function speed(t) { return 0.04 + 0.6 * ss(0, 1, t) * (1 - ss(1.5, 2.5, t)) + 5 
 window.events = () => {
   const tr = (p) => T.rec0 + p.t;
   return {
-    total: T.total, rise: T.rise, land: T.rec0 - 0.05, bb: T.bb, outro: T.outro, google: T.google, account: T.account,
+    total: T.total, rise: T.rise, land: T.rec0 - 0.05, bb: null, outro: T.outro, google: null, account: null,
     scenes: scenes.map((c) => c.from), taps: L.taps.filter((p) => !p.swipe).map(tr), swipes: L.taps.filter((p) => p.swipe).map(tr),
     coinHits: stream.map((s) => T.bb + s.t0 + s.dur),
   };
@@ -421,12 +418,12 @@ window.draw = async (i) => {
   let flash = 0, ca = 0, camShake = 0;
 
   // ── the particle face: builds (0.2→2.3 s), holds, bursts as the phone rises (T.rise), builds again for the outro
-  const formIn = ss(0.15, 2.4, t), burst = ss(T.rise - 0.1, T.rise + 1.2, t);
-  const formOut = ss(T.outro + 0.3, T.outro + 2.6, t);
+  const formIn = ss(0.05, 1.15, t), burst = ss(T.rise - 0.1, T.rise + 1.0, t);
+  const formOut = ss(T.outro + 0.15, T.outro + 1.6, t);
   const inOutro = t >= T.outro;
   faceMat.uniforms.form.value = inOutro ? formOut : formIn;
   faceMat.uniforms.burst.value = inOutro ? 0 : burst;
-  faceMat.uniforms.t.value = t; faceMat.uniforms.amt.value = inOutro ? 1 : ss(0.05, 0.5, t) * (1 - ss(T.rise + 0.6, T.rise + 1.3, t));
+  faceMat.uniforms.t.value = t; faceMat.uniforms.amt.value = inOutro ? 1 : ss(0.0, 0.3, t) * (1 - ss(T.rise + 0.6, T.rise + 1.3, t));
   face.visible = t < T.rise + 1.4 || inOutro;
   face.position.set(0, inOutro ? 0.62 : 0.28, 0);
   face.rotation.set(0.04 * Math.sin(t * 0.7), 0.42 * Math.sin(t * 0.45) * (inOutro ? 0.6 : 1) + (inOutro ? 0 : (1 - formIn) * 1.2), 0);
@@ -485,7 +482,7 @@ window.draw = async (i) => {
 
   // ── the camera: a slow push through each scene; the intro and outro from a little further out
   let dist = 5.35 - 0.25 * ss(T.rec0, T.rec0 + 6, t) + 0.12 * Math.sin(t * 0.21);
-  if (t < T.rec0) dist = lerp(6.2, 5.35, ss(0, T.rec0, t));
+  if (t < T.rec0) dist = lerp(5.9, 5.35, ss(0, T.rec0, t));
   let tx = 0, ty = 0.02, yaw = 0.05 * Math.sin(t * 0.17), pitch = 0.02;
   if (t >= T.bb) { const k = eInOut((t - T.bb) / 1.4); dist = lerp(dist, 5.6, k); ty = lerp(ty, 0.05, k); }
   if (inOutro) { dist = 5.6 - 0.35 * ss(T.outro, T.total, t); ty = 0.05; yaw = 0.03 * Math.sin(t * 0.3); }
@@ -497,11 +494,11 @@ window.draw = async (i) => {
   flash += ss(T.rise - 0.15, T.rise, t) * (1 - ss(T.rise, T.rise + 0.45, t)) * 0.3 + ss(T.outro - 0.1, T.outro + 0.05, t) * (1 - ss(T.outro + 0.05, T.outro + 0.5, t)) * 0.22;
   ca += ss(T.rise - 0.2, T.rise, t) * (1 - ss(T.rise, T.rise + 0.7, t)) * 0.025;
 
-  bgMat.uniforms.t.value = t; bgMat.uniforms.amt.value = ss(0, 1.4, t); bgMat.uniforms.gold.value = ss(T.bb + 0.2, T.bb + 1.6, t) * (1 - ss(T.outro, T.outro + 1.5, t)) * 0.6;
+  bgMat.uniforms.t.value = t; bgMat.uniforms.amt.value = ss(0, 0.6, t); bgMat.uniforms.gold.value = ss(T.bb + 0.2, T.bb + 1.6, t) * (1 - ss(T.outro, T.outro + 1.5, t)) * 0.6;
   const gp = new THREE.Vector3(inBB ? coinX : inOutro || t < T.rise ? 0 : px, inBB ? coinY : inOutro ? 0.62 : t < T.rise ? 0.28 : py + 0.3, -9).project(camera);
-  bgMat.uniforms.glow.value.set(gp.x * 0.5 + 0.5, gp.y * 0.5 + 0.5); bgMat.uniforms.glowAmt.value = ss(0.6, 2.4, t);
-  pMat.uniforms.t.value = t; pMat.uniforms.flow.value = flowV; pMat.uniforms.amt.value = ss(0.2, 1.2, t);
-  bloom.strength = 0.55 + pulse(t, land, 3) * 0.4 + 0.1 * Math.min(hit, 2) + 0.35 * (t < T.rise + 1 ? ss(1.5, 2.4, t) : 0) + 0.3 * ss(T.outro + 1.2, T.outro + 2.6, t);
+  bgMat.uniforms.glow.value.set(gp.x * 0.5 + 0.5, gp.y * 0.5 + 0.5); bgMat.uniforms.glowAmt.value = ss(0.2, 1.2, t);
+  pMat.uniforms.t.value = t; pMat.uniforms.flow.value = flowV; pMat.uniforms.amt.value = ss(0.1, 0.7, t);
+  bloom.strength = 0.55 + pulse(t, land, 3) * 0.4 + 0.1 * Math.min(hit, 2) + 0.35 * (t < T.rise + 1 ? ss(0.6, 1.2, t) : 0) + 0.3 * ss(T.outro + 0.8, T.outro + 1.8, t);
   fx.uniforms.ca.value = ca;
   renderer.setRenderTarget(bgRT); renderer.render(bgScene, bgCam); renderer.setRenderTarget(null);
   composer.render();
@@ -512,18 +509,18 @@ window.draw = async (i) => {
 
   // intro type: the name forms under the face, then blows away with the burst
   if (t < T.rec0) {
-    const nk = clamp((t - 1.45) / 0.9), za = 1 - ss(T.rise - 0.1, T.rise + 0.4, t), zs = 1 + 0.6 * ss(T.rise - 0.1, T.rise + 0.5, t);
+    const nk = clamp((t - 0.55) / 0.6), za = 1 - ss(T.rise - 0.1, T.rise + 0.4, t), zs = 1 + 0.6 * ss(T.rise - 0.1, T.rise + 0.5, t);
     if (nk > 0 && za > 0) {
       g.save(); g.globalAlpha = eOut(nk) * za; g.textAlign = 'center'; g.translate(W / 2, H * 0.67); g.scale(zs, zs);
       if (nk < 1 || za < 1) g.filter = `blur(${((1 - eOut(nk)) * 12 * U + (1 - za) * 20 * U).toFixed(1)}px)`;
       g.font = `900 ${92 * U}px ${DISPLAY}`; g.letterSpacing = `${(6 + 36 * (1 - eOut(nk))) * U}px`;
       g.shadowColor = 'rgba(47,210,122,.6)'; g.shadowBlur = 44 * U; g.fillStyle = '#fff'; g.fillText('MELTING FACE', 0, 0);
-      const kk = eOut((t - 2.05) / 0.7);
+      const kk = eOut((t - 0.8) / 0.5);
       g.globalAlpha = kk * za; g.font = `700 ${25 * U}px ${DISPLAY}`; g.letterSpacing = `${(14 + 16 * (1 - kk)) * U}px`; g.fillStyle = MINT; g.shadowBlur = 20 * U;
       g.fillText('THE NFT MARKETPLACE ON STARKNET', 0, 78 * U);
       g.restore();
     }
-    flare(lerp(-W * 0.3, W / 2, eOut((t - 0.9) / 0.9)), H * 0.42, ss(0.9, 1.4, t) * (1 - ss(2.0, 3.0, t)) * 0.9, '120,255,190', 1.3);
+    flare(lerp(-W * 0.3, W / 2, eOut((t - 0.4) / 0.7)), H * 0.42, ss(0.4, 0.8, t) * (1 - ss(1.2, 1.8, t)) * 0.9, '120,255,190', 1.3);
     flare(W / 2, H * 0.42, pulse(t, T.rise, 3) * 1.1, '160,255,210', 1.6);
   }
 
@@ -570,7 +567,7 @@ window.draw = async (i) => {
 
   // the outro: the face forms again, the name, the line, the address
   if (inOutro) {
-    const nk = eOut((t - T.outro - 1.4) / 0.9), lk = eOut((t - T.outro - 2.0) / 0.9), uk = eOut((t - T.outro - 2.6) / 0.9);
+    const nk = eOut((t - T.outro - 0.9) / 0.7), lk = eOut((t - T.outro - 1.3) / 0.7), uk = eOut((t - T.outro - 1.7) / 0.7);
     g.save(); g.textAlign = 'center';
     g.globalAlpha = nk; if (nk < 1) g.filter = `blur(${((1 - nk) * 12 * U).toFixed(1)}px)`;
     g.font = `900 ${96 * U}px ${DISPLAY}`; g.letterSpacing = `${(6 + 30 * (1 - nk)) * U}px`; g.fillStyle = '#fff'; g.shadowColor = 'rgba(47,210,122,.6)'; g.shadowBlur = 44 * U;
@@ -587,14 +584,14 @@ window.draw = async (i) => {
     g.globalAlpha = uk * 0.8; g.font = `700 ${22 * U}px ${DISPLAY}`; g.letterSpacing = `${12 * U}px`; g.fillStyle = MINT; g.shadowBlur = 0; g.textBaseline = 'alphabetic';
     g.fillText('LIVE NOW ON STARKNET', W / 2, by + bh + 74 * U);
     g.restore();
-    flare(W / 2, H * 0.32, pulse(t, T.outro + 2.3, 2.5) * 0.9, '140,255,200', 1.4);
+    flare(W / 2, H * 0.32, pulse(t, T.outro + 1.6, 2.5) * 0.9, '140,255,200', 1.4);
   }
 
   // flashes, grain, vignette, fades
   if (flash > 0.002) { g.save(); g.globalCompositeOperation = 'lighter'; g.fillStyle = `rgba(255,255,255,${Math.min(0.9, flash)})`; g.fillRect(0, 0, W, H); g.restore(); }
   g.save(); g.globalCompositeOperation = 'overlay'; g.globalAlpha = 0.016; g.fillStyle = g.createPattern(grains[i % 4], 'repeat'); g.translate((i * 137) % 512, (i * 71) % 512); g.fillRect(-512, -512, W + 1024, H + 1024); g.restore();
   g.drawImage(vignette, 0, 0);
-  const fade = ss(T.total - 0.7, T.total, t) + (1 - ss(0, 0.4, t));
+  const fade = ss(T.total - 0.5, T.total, t) + (1 - ss(0, 0.25, t));
   if (fade > 0) { g.fillStyle = `rgba(0,0,0,${clamp(fade)})`; g.fillRect(0, 0, W, H); }
   return out.toDataURL('image/jpeg', 0.95);
 };

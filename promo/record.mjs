@@ -87,31 +87,6 @@ await context.route('**/assets/*.js', async (route) => {
   await route.fulfill({ response: r, body });
 });
 
-// The launch advert's login (DEMO=launch): "Log in with Google" goes through Cartridge, which makes
-// the person a Starknet account. The robot can't sign in to Google, so on this recording only,
-// Cartridge's module is swapped for a stand-in that answers the Google button with a new, empty
-// account after a moment. It has no keys and can't send anything: nothing is signed or sent.
-const STAND_IN = '0x05e1d7a3c4b28f9e6d0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f6a';
-if ((process.env.DEMO || '') === 'launch') {
-  await context.route('**/assets/dist-*.js', async (route) => {
-    const r = await route.fetch();
-    const body = await r.text();
-    if (!/x\.cartridge\.gg|keychainUrl/.test(body)) return route.fulfill({ response: r, body });
-    console.log('record: Cartridge swapped for the stand-in login');
-    await route.fulfill({ response: r, body: `
-      const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
-      const account = { address: '${STAND_IN}', execute: async () => { throw new Error('stand-in: nothing is sent'); }, signMessage: async () => { throw new Error('stand-in'); } };
-      export default class Controller {
-        constructor() {}
-        async connect() { await wait(1300); return account; }
-        async username() { return 'melty'; }
-        async probe() { return null; }
-        async disconnect() {}
-        async openProfile() {}
-      }` });
-  });
-}
-
 const page = await context.newPage();
 const cdp = await context.newCDPSession(page);
 // Pin the screen to DSF device pixels a CSS pixel: the last runs came out at 390x790 (1x).
@@ -504,8 +479,8 @@ async function nft() {
   await hold(2.0);
 }
 
-// The MELTING FACE launch advert: the market, a Google login that makes a Starknet account, the
-// listings, a holo card flipped to its traits, the buy panel (never bought), live activity.
+// The MELTING FACE launch advert (under 20 s in all, so this part is about 11.5 s): the market,
+// the listings, a holo card tilted with a finger and flipped to its rank and traits.
 async function launch() {
   await page.goto(`${SITE}/market/?c=schizodio`, { waitUntil: 'domcontentloaded' });
   await offCamera(() => document.querySelectorAll('#grid .nft').length > 6 && !document.body.classList.contains('booting') && document.getElementById('boot')?.offsetParent == null);
@@ -514,67 +489,27 @@ async function launch() {
   await page.evaluate(() => { document.getElementById('scroll')?.scrollTo(0, 0); scrollTo(0, 0); });
   await ready('#grid .nft .pr:not(.none)');
   mark('board');
-  await hold(1.6);
-  await moveTo(W * 0.5, H * 0.7, 0.6);
-  await scroll(W * 0.5, H * 0.7, 380, 1.4);
-  await hold(1.0);
-  await scroll(W * 0.5, H * 0.7, -380, 1.2);
-  await hold(0.6);
-  // Log in with Google: Cartridge makes a Starknet account (the stand-in, see above)
-  mark('login');
-  await tap('#wallet');
-  await hold(1.4);
-  mark('google');
-  await tap('.wallet-btn:has-text("Google")');
-  await hold(1.9); // the account is made, the sheet closes, Login turns into Account
-  mark('account');
-  await tap('#wallet');
-  await hold(0.2);
-  await ready();
-  await hold(2.6);
-  await page.evaluate(() => { const b = document.getElementById('sheetBack'); if (b && !b.hidden) b.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
-  await hold(0.6);
-  // the listings
+  await hold(1.2);
+  await scroll(W * 0.5, H * 0.7, 380, 1.2);
+  await hold(0.4);
+  await scroll(W * 0.5, H * 0.7, -380, 1.0);
   mark('listed');
   await page.evaluate(() => document.querySelector('button.view[data-view="listed"]')?.scrollIntoView({ block: 'center' }));
-  await hold(0.2);
   await tryTap('button.view[data-view="listed"]');
-  await hold(0.3);
   await ready('#grid .nft .pr:not(.none)');
-  await hold(1.0);
-  if (!(await page.locator('#grid button.nft').count())) { await tryTap('button.view[data-view="all"]'); await hold(0.8); }
-  await scroll(W * 0.5, H * 0.7, 300, 1.2);
-  await hold(0.8);
-  // a holo card, tilted with a finger, flipped to its rank and traits
+  await hold(0.6);
+  if (!(await page.locator('#grid button.nft').count())) { await tryTap('button.view[data-view="all"]'); await hold(0.5); }
   mark('item');
   await tap('#grid button.nft >> nth=1');
   await hold(0.05);
   await ready();
-  await hold(1.0);
-  await drag(W * 0.32, H * 0.34, W * 0.68, H * 0.44, 1.2);
   await hold(0.4);
-  await drag(W * 0.66, H * 0.44, W * 0.36, H * 0.36, 1.1);
-  await hold(0.5);
+  await drag(W * 0.32, H * 0.34, W * 0.68, H * 0.44, 0.9);
+  await hold(0.1);
+  await drag(W * 0.66, H * 0.44, W * 0.36, H * 0.36, 0.8);
   mark('traits');
-  if (await tryTap('.flip-btn')) { await hold(2.6); await tryTap('.flip-btn'); await hold(0.8); }
-  // the price and the Buy button (never pressed)
-  mark('buy');
-  await scroll(W * 0.5, H * 0.7, 380, 1.2);
-  await hold(1.4);
-  await scroll(W * 0.5, H * 0.7, 380, 1.2);
-  await hold(1.2);
-  await page.evaluate(() => { const b = document.getElementById('sheetBack'); if (b && !b.hidden) b.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
-  await hold(0.6);
-  // every sale, live
-  mark('activity');
-  await page.evaluate(() => document.querySelector('button.view[data-view="activity"]')?.scrollIntoView({ block: 'center' }));
-  await hold(0.2);
-  if (!(await tryTap('button.view[data-view="activity"]'))) console.log('record: no Activity button');
-  await hold(0.3);
-  await ready();
-  await hold(1.4);
-  await scroll(W * 0.5, H * 0.7, 300, 1.2);
-  await hold(2.2);
+  if (await tryTap('.flip-btn')) await hold(2.0);
+  else await hold(1.2);
 }
 
 try {
