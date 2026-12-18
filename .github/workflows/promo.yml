@@ -1,7 +1,7 @@
 # The promo adverts (promo/): Playwright records a demo on the live site, three.js and a 2D canvas
 # make the advert round it (a modern phone, captions, the buyback), ffmpeg makes the MP4.
 # Started by hand: demos is which adverts (maker = Memecoin Maker, web = Spiderwebs on SCHIZODIO,
-# nft = the NFT market).
+# nft = the NFT market, launch = the upright MELTING FACE launch advert with its soundtrack).
 #   record  one job per advert: the demo frame by frame, uploaded for the render jobs
 #   preview every 30th frame of the advert as contact sheets, for a quick look
 #   render  each advert's frames split over 12 machines side by side (a frame takes seconds on a
@@ -60,8 +60,8 @@ jobs:
         env:
           DEMO: ${{ matrix.demo }}
           # Spiderwebs stays at full sharpness however slow its webs are to draw (a long recording)
-          KEEP_SHARP: ${{ matrix.demo == 'web' && '1' || '' }}
-          BUDGET_MIN: ${{ matrix.demo == 'web' && '320' || '70' }}
+          KEEP_SHARP: ${{ (matrix.demo == 'web' || matrix.demo == 'launch') && '1' || '' }}
+          BUDGET_MIN: ${{ (matrix.demo == 'web' || matrix.demo == 'launch') && '320' || '70' }}
       - uses: actions/upload-artifact@v4
         with:
           name: shots-${{ matrix.demo }}
@@ -150,13 +150,31 @@ jobs:
           merge-multiple: true
       - name: Check every frame is there (a gap would cut the video short)
         run: |
-          n=$(ls frames | wc -l); echo "$n frames"
+          n=$(ls frames/*.jpg | wc -l); echo "$n frames"
           missing=$(for i in $(seq 1 "$n"); do f=$(printf 'frames/%05d.jpg' "$i"); [ -f "$f" ] || echo "$i"; done | head -5)
           if [ "$n" -eq 0 ] || [ -n "$missing" ]; then echo "::error::frames missing, first gaps at: $missing"; exit 1; fi
+      - uses: actions/checkout@v4
+        if: ${{ matrix.demo == 'launch' }}
+        with:
+          sparse-checkout: promo
+          path: src
+      - uses: actions/setup-node@v4
+        if: ${{ matrix.demo == 'launch' }}
+        with:
+          node-version: 22
+      # The launch advert has a soundtrack, made from its cue sheet (audio.mjs).
+      - if: ${{ matrix.demo == 'launch' }}
+        run: node src/promo/audio.mjs frames/events.json audio.wav
       - run: |
-          ffmpeg -v error -y -framerate 60 -i frames/%05d.jpg -c:v libx264 -profile:v high -crf 13 -preset slow -pix_fmt yuv420p -r 60 -movflags +faststart promo-${{ matrix.demo }}-${{ matrix.theme }}.mp4
-          ls -l promo-${{ matrix.demo }}-${{ matrix.theme }}.mp4
-          ffmpeg -v error -y -i promo-${{ matrix.demo }}-${{ matrix.theme }}.mp4 -vf scale=1920:1080:flags=lanczos -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -movflags +faststart x-${{ matrix.demo }}-${{ matrix.theme }}.mp4
+          name=promo-${{ matrix.demo }}-${{ matrix.theme }}
+          if [ -f audio.wav ]; then
+            ffmpeg -v error -y -framerate 60 -i frames/%05d.jpg -i audio.wav -map 0:v -map 1:a -c:v libx264 -profile:v high -crf 13 -preset slow -pix_fmt yuv420p -r 60 -c:a aac -b:a 320k -shortest -movflags +faststart $name.mp4
+            ffmpeg -v error -y -i $name.mp4 -vf scale=1080:1920:flags=lanczos -c:v libx264 -preset medium -crf 18 -pix_fmt yuv420p -c:a aac -b:a 256k -movflags +faststart x-${{ matrix.demo }}-${{ matrix.theme }}.mp4
+          else
+            ffmpeg -v error -y -framerate 60 -i frames/%05d.jpg -c:v libx264 -profile:v high -crf 13 -preset slow -pix_fmt yuv420p -r 60 -movflags +faststart $name.mp4
+            ffmpeg -v error -y -i $name.mp4 -vf scale=1920:1080:flags=lanczos -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -movflags +faststart x-${{ matrix.demo }}-${{ matrix.theme }}.mp4
+          fi
+          ls -l *.mp4
       - uses: actions/upload-artifact@v4
         with:
           name: x-${{ matrix.demo }}-${{ matrix.theme }}

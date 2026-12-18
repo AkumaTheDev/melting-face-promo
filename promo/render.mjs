@@ -14,7 +14,8 @@ const SHARDS = EVERY ? 1 : Number(process.env.SHARDS || 1), SHARD = EVERY ? 0 : 
 const FRAMES = path.join(OUT, EVERY ? 'preview' : 'frames');
 fs.rmSync(FRAMES, { recursive: true, force: true }); fs.mkdirSync(FRAMES, { recursive: true });
 const log = JSON.parse(fs.readFileSync(path.join(OUT, 'log.json'), 'utf8'));
-const W = Number(process.env.W || 2560), H = Number(process.env.H || 1440);
+// The launch advert is upright: 1440x2560 (as many pixels as the wide ones at 2560x1440).
+const W = Number(process.env.W || (log.demo === 'launch' ? 1440 : 2560)), H = Number(process.env.H || (log.demo === 'launch' ? 2560 : 1440));
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2' };
 const server = http.createServer((req, res) => {
@@ -27,9 +28,13 @@ const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--ena
 const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
 page.on('console', (m) => m.type() === 'error' && console.log('page:', m.text()));
 page.on('pageerror', (e) => console.log('page error:', e.message));
-await page.goto(`http://127.0.0.1:8765/render.html?theme=${process.env.THEME || 'purple'}`);
+// launch.html: the upright MELTING FACE launch advert (DEMO=launch); render.html: the older wide ones.
+const PAGE = log.demo === 'launch' ? 'launch.html' : 'render.html';
+await page.goto(`http://127.0.0.1:8765/${PAGE}?theme=${process.env.THEME || 'purple'}`);
 await page.waitForFunction(() => window.ready, null, { timeout: 60000 });
 const { frames: n, total } = await page.evaluate((l) => window.init(l), log);
+// The soundtrack's cue sheet (audio.mjs), next to the frames so the encode job gets it too.
+if (PAGE === 'launch.html') fs.writeFileSync(path.join(FRAMES, 'events.json'), JSON.stringify(await page.evaluate(() => window.events())));
 console.log(`render: ${n} frames, ${total.toFixed(1)} s (demo ${(log.frames / log.fps).toFixed(1)} s, ${log.taps.length} taps), ${W}x${H}${EVERY ? `, every ${EVERY}th` : ''}`);
 const T0 = Date.now();
 let k = 0;
@@ -44,7 +49,7 @@ for (let i = from; i < to; i++) {
 await browser.close(); server.close();
 
 if (EVERY) {
-  execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', path.join(FRAMES, '%05d.jpg'), '-vf', 'scale=640:-1,tile=4x6', '-q:v', '3', path.join(FRAMES, 'sheet-%02d.jpg')]);
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', path.join(FRAMES, '%05d.jpg'), '-vf', W < H ? 'scale=360:-1,tile=6x3' : 'scale=640:-1,tile=4x6', '-q:v', '3', path.join(FRAMES, 'sheet-%02d.jpg')]);
 } else if (SHARDS === 1) {
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-framerate', String(log.fps), '-i', path.join(FRAMES, '%05d.jpg'),
     '-c:v', 'libx264', '-profile:v', 'high', '-crf', '13', '-preset', 'slow', '-pix_fmt', 'yuv420p', '-r', String(log.fps), '-movflags', '+faststart', path.join(OUT, 'promo.mp4')]);

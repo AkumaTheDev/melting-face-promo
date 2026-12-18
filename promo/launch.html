@@ -1,0 +1,604 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}#gl{position:absolute;left:-99999px}</style>
+<script type="importmap">{ "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/" } }</script>
+</head>
+<body>
+<script type="module">
+// The MELTING FACE launch advert, upright (9:16), one exact frame per call (render.mjs drives it at 60 fps):
+//   the particle MELTING FACE builds itself → it bursts and the phone rises through it → the recorded
+//   demo (record.mjs, DEMO=launch) with a headline per scene above the phone → the SCHIZODIO buyback
+//   → the face builds again, the name, the address.
+// three.js draws the 3D (a dark green nebula, bokeh, the particle face, a modern phone with the
+// recording on its screen, the SCHIZODIO coin, bloom); a 2D canvas adds the type, callouts, flares,
+// grain and vignette. window.events() lists the moments the soundtrack (audio.mjs) hits.
+// Every claim is the site's own: Google / Discord log in through Cartridge, which makes a Starknet
+// account; listings, offers on NFTs and on collections; holo cards with rarity and traits; creator
+// royalties; market fees buy back SCHIZODIO.
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { MELT_POINTS } from '/assets/melt_points.js';
+
+const W = innerWidth, H = innerHeight, U = W / 1080; // U: one "design pixel" at 1080 wide
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const lerp = (a, b, k) => a + (b - a) * k;
+const ss = (a, b, x) => { const k = clamp((x - a) / (b - a)); return k * k * (3 - 2 * k); };
+const eOut = (k) => 1 - (1 - clamp(k)) ** 3;
+const eExpo = (k) => (k >= 1 ? 1 : 1 - 2 ** (-10 * clamp(k)));
+const eInOut = (k) => { k = clamp(k); return k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2; };
+const eBack = (k) => { k = clamp(k); const c = 1.7; return 1 + (c + 1) * (k - 1) ** 3 + c * (k - 1) ** 2; };
+const hash = (n) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+const noise = (t, seed) => { const i = Math.floor(t), f = t - i, u = f * f * (3 - 2 * f); return (hash(i + seed * 57) * (1 - u) + hash(i + 1 + seed * 57) * u) * 2 - 1; };
+const pulse = (t, at, decay = 6) => (t < at ? 0 : Math.exp(-(t - at) * decay));
+const img = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error(src)); i.src = src; });
+const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+
+// ───────────────────────── renderer, post-processing ─────────────────────────
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.domElement.id = 'gl';
+renderer.setPixelRatio(1); renderer.setSize(W, H);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NoToneMapping; // the screen keeps the site's exact colours
+document.body.append(renderer.domElement);
+const out = canvas(W, H); document.body.append(out);
+const g = out.getContext('2d');
+
+const scene = new THREE.Scene();
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.03).texture;
+scene.environmentIntensity = 0.9;
+const camera = new THREE.PerspectiveCamera(30, W / H, 0.05, 80);
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, samples: 4 }));
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(W, H), 0.6, 0.6, 0.92);
+composer.addPass(bloom);
+const fx = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, ca: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float ca; varying vec2 vUv;
+    void main(){ vec2 d = vUv - .5; gl_FragColor = vec4(texture2D(tDiffuse, vUv + d * ca).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - d * ca).b, 1.); }`,
+});
+composer.addPass(fx);
+composer.addPass(new OutputPass());
+
+// MELTING FACE green on near-black.
+const GREEN = '#2fd27a', MINT = '#9dffc9';
+const v3 = (a) => new THREE.Vector3(...a);
+
+// ───────────────────────── background: a slow dark nebula with a glow behind the subject ─────────────────────────
+const bgMat = new THREE.ShaderMaterial({
+  depthWrite: false,
+  uniforms: { t: { value: 0 }, amt: { value: 0 }, glow: { value: new THREE.Vector2(0.5, 0.45) }, glowAmt: { value: 0 }, gold: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+  fragmentShader: `uniform float t, amt, glowAmt, gold; uniform vec2 glow; varying vec2 vUv;
+    float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
+      return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
+    float fbm(vec2 p){ float s = 0., a = .5; for (int i = 0; i < 5; i++) { s += a * n(p); p = p * 2.03 + 7.1; a *= .5; } return s; }
+    void main(){
+      vec2 p = vUv * vec2(1.6, 2.85);
+      vec2 q = vec2(fbm(p + t * .04), fbm(p + vec2(3.1, 1.7) - t * .035));
+      float f = fbm(p + 1.7 * q + t * .025);
+      vec3 deep = mix(vec3(.0, .16, .09), vec3(.05, .08, .2), gold);
+      vec3 hi = mix(vec3(.08, .7, .4), vec3(.2, .45, 1.), gold);
+      vec3 c = vec3(.006, .01, .012) + deep * smoothstep(.42, .95, f) * .42 + hi * smoothstep(.7, 1.08, f + q.x * .25) * .1;
+      float d = distance(vUv * vec2(.5625, 1.), glow * vec2(.5625, 1.));
+      c += mix(vec3(.12, .85, .5), vec3(.25, .55, 1.), gold) * exp(-d * d * 9.) * .38 * glowAmt;
+      // a soft floor light under the phone
+      c += vec3(.05, .3, .18) * exp(-pow((vUv.y - .1) * 6., 2.)) * exp(-pow((vUv.x - .5) * 2.6, 2.)) * .5 * glowAmt;
+      gl_FragColor = vec4(c * amt, 1.); }`,
+});
+const bgScene = new THREE.Scene(), bgCam = new THREE.OrthographicCamera(-0.5, 0.5, 0.5, -0.5, 0, 1);
+bgScene.add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), bgMat));
+const bgRT = new THREE.WebGLRenderTarget(Math.round(W / 4), Math.round(H / 4), { type: THREE.HalfFloatType });
+scene.background = bgRT.texture;
+
+// ───────────────────────── bokeh ─────────────────────────
+const PN = 900, pPos = new Float32Array(PN * 3), pSeed = new Float32Array(PN * 3);
+for (let i = 0; i < PN; i++) { pPos.set([(hash(i) - 0.5) * 7, (hash(i + 0.37) - 0.5) * 11, -8 + hash(i + 0.71) * 10], i * 3); pSeed.set([hash(i + 1.3), hash(i + 2.9), hash(i + 4.1)], i * 3); }
+const pGeo = new THREE.BufferGeometry();
+pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3)); pGeo.setAttribute('seed', new THREE.BufferAttribute(pSeed, 3));
+const pMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  uniforms: { t: { value: 0 }, flow: { value: 0 }, amt: { value: 0 }, px: { value: H } },
+  vertexShader: `uniform float t, flow, px; attribute vec3 seed; varying vec3 vC; varying float vA;
+    void main(){ vec3 p = position;
+      p.x += sin(t * (.2 + seed.x * .3) + seed.y * 6.28) * .2; p.y += cos(t * (.15 + seed.z * .3) + seed.x * 6.28) * .25 + t * .03 * (seed.y - .3);
+      p.z = -8. + mod(p.z + 8. + flow, 10.);
+      vec4 mv = modelViewMatrix * vec4(p, 1.); gl_Position = projectionMatrix * mv;
+      gl_PointSize = (.01 + seed.z * .026) * px / -mv.z * 1.4;
+      vA = smoothstep(-8., -6.5, p.z) * (1. - smoothstep(1.2, 2., p.z));
+      vC = seed.x < .5 ? vec3(.25, 1., .6) : seed.x < .8 ? vec3(.7, 1., .85) : vec3(1.); }`,
+  fragmentShader: `uniform float amt; varying vec3 vC; varying float vA;
+    void main(){ float d = length(gl_PointCoord - .5); float a = smoothstep(.5, .0, d); gl_FragColor = vec4(vC * a * a * 1.2 * vA * amt, 1.); }`,
+});
+scene.add(new THREE.Points(pGeo, pMat));
+
+// ───────────────────────── the particle MELTING FACE (the home page's logo, in 3D) ─────────────────────────
+const FN = MELT_POINTS.length / 3, fTarget = new Float32Array(FN * 3), fFrom = new Float32Array(FN * 3), fSeed = new Float32Array(FN * 2);
+{
+  const mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
+  for (let i = 0; i < FN; i++) for (let a = 0; a < 3; a++) { mn[a] = Math.min(mn[a], MELT_POINTS[i * 3 + a]); mx[a] = Math.max(mx[a], MELT_POINTS[i * 3 + a]); }
+  const mid = mn.map((v, a) => (v + mx[a]) / 2), ext = Math.max(mx[0] - mn[0], mx[1] - mn[1]);
+  for (let i = 0; i < FN; i++) {
+    for (let a = 0; a < 3; a++) fTarget[i * 3 + a] = (MELT_POINTS[i * 3 + a] - mid[a]) / ext; // unit size, centred
+    // where each particle starts: a wide sphere of dust round the camera
+    const th = hash(i * 1.7) * Math.PI * 2, ph = Math.acos(hash(i * 2.3) * 2 - 1), r = 2.2 + hash(i * 3.1) * 3.5;
+    fFrom.set([r * Math.sin(ph) * Math.cos(th), r * Math.cos(ph), r * Math.sin(ph) * Math.sin(th) - 1], i * 3);
+    fSeed.set([hash(i * 4.7), hash(i * 5.3)], i * 2);
+  }
+}
+const faceGeo = new THREE.BufferGeometry();
+faceGeo.setAttribute('position', new THREE.BufferAttribute(fTarget, 3));
+faceGeo.setAttribute('from', new THREE.BufferAttribute(fFrom, 3));
+faceGeo.setAttribute('seed', new THREE.BufferAttribute(fSeed, 2));
+const faceMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  uniforms: { form: { value: 0 }, burst: { value: 0 }, t: { value: 0 }, px: { value: H }, amt: { value: 0 }, scale: { value: 1.15 } },
+  vertexShader: `uniform float form, burst, t, px, scale; attribute vec3 from; attribute vec2 seed; varying float vA; varying float vD;
+    void main(){
+      float k = clamp((form - seed.x * .35) / .65, 0., 1.); k = k * k * (3. - 2. * k);
+      vec3 home = position * scale;
+      // a slow shimmer while formed
+      home += vec3(sin(t * 1.7 + seed.y * 40.), cos(t * 1.3 + seed.x * 40.), 0.) * .004;
+      vec3 p = mix(from, home, k);
+      // the swirl on the way in
+      float sw = (1. - k) * 2.2; float c = cos(sw), s = sin(sw); p.xz = mat2(c, -s, s, c) * p.xz;
+      // the burst: out and toward the camera
+      p += normalize(home + vec3(0., 0., .6)) * burst * (2.2 + seed.y * 3.) + vec3(0., 0., burst * burst * 4. * seed.x);
+      vec4 mv = modelViewMatrix * vec4(p, 1.); gl_Position = projectionMatrix * mv;
+      gl_PointSize = (.0065 + seed.y * .006) * px / -mv.z * (1. + (1. - k) * .8);
+      vA = (.25 + .75 * k) * (1. - burst * .85); vD = position.z; }`,
+  fragmentShader: `uniform float amt; varying float vA; varying float vD;
+    void main(){ float d = length(gl_PointCoord - .5); float a = smoothstep(.5, .05, d);
+      vec3 c = mix(vec3(.55, 1., .78), vec3(1.), .55 + vD * 1.5);
+      gl_FragColor = vec4(c * a * vA * amt * 1.05, 1.); }`,
+});
+const face = new THREE.Points(faceGeo, faceMat); face.frustumCulled = false; scene.add(face);
+
+// ───────────────────────── the phone (a modern flat-sided handset) ─────────────────────────
+const SW = 0.78, SH = SW * 844 / 390, BZ = 0.03, BW = SW + 2 * BZ, BH = SH + 2 * BZ, D = 0.092;
+const RS = SW * (55 / 390), RB = RS + BZ;
+function rrect(w, h, r, s = new THREE.Shape()) {
+  const x = -w / 2, y = -h / 2;
+  s.moveTo(x + r, y); s.lineTo(x + w - r, y); s.absarc(x + w - r, y + r, r, -Math.PI / 2, 0); s.lineTo(x + w, y + h - r);
+  s.absarc(x + w - r, y + h - r, r, 0, Math.PI / 2); s.lineTo(x + r, y + h); s.absarc(x + r, y + h - r, r, Math.PI / 2, Math.PI);
+  s.lineTo(x, y + r); s.absarc(x + r, y + r, r, Math.PI, Math.PI * 1.5);
+  return s;
+}
+function planeUV(geo, w, h) { const p = geo.attributes.position, uv = geo.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / w + 0.5, p.getY(i) / h + 0.5); return geo; }
+const titanium = new THREE.MeshPhysicalMaterial({ color: 0x8e9096, metalness: 1, roughness: 0.3, clearcoat: 0.4, clearcoatRoughness: 0.3 });
+const phone = new THREE.Group(); scene.add(phone);
+const BEV = 0.014;
+const bodyGeo = new THREE.ExtrudeGeometry(rrect(BW - 2 * BEV, BH - 2 * BEV, RB - BEV), { depth: D - 2 * BEV, bevelEnabled: true, bevelThickness: BEV, bevelSize: BEV, bevelSegments: 8, curveSegments: 48 });
+bodyGeo.translate(0, 0, -(D - 2 * BEV) / 2);
+phone.add(new THREE.Mesh(bodyGeo, titanium));
+const front = new THREE.Mesh(new THREE.ShapeGeometry(rrect(BW - 0.012, BH - 0.012, RB - 0.006), 48),
+  new THREE.MeshPhysicalMaterial({ color: 0x020203, roughness: 0.08, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.03 }));
+front.position.z = D / 2 + 0.0004; phone.add(front);
+const scr = canvas(1170, 2532), sg = scr.getContext('2d');
+// The screen shows at roughly 900 px tall here: a 2/3 copy, sampled without mipmaps (sharp, never hazy).
+const scrS = canvas(780, 1688), sgS = scrS.getContext('2d'); sgS.imageSmoothingEnabled = true; sgS.imageSmoothingQuality = 'high';
+const screenTex = new THREE.CanvasTexture(scrS); screenTex.generateMipmaps = false; screenTex.minFilter = THREE.LinearFilter; screenTex.colorSpace = THREE.SRGBColorSpace; screenTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+const screenGeo = planeUV(new THREE.ShapeGeometry(rrect(SW, SH, RS), 48), SW, SH);
+const screen = new THREE.Mesh(screenGeo, new THREE.MeshBasicMaterial({ map: screenTex, toneMapped: false }));
+screen.position.z = D / 2 + 0.0008; phone.add(screen);
+const sweepMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { s: { value: -1 }, a: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+  fragmentShader: `uniform float s, a; varying vec2 vUv; void main(){ float x = vUv.x * .45 + vUv.y - s;
+    float b = exp(-x * x * 180.) + .35 * exp(-(x + .06) * (x + .06) * 900.); gl_FragColor = vec4(vec3(1.) * b * a, 1.); }`,
+});
+const sweep = new THREE.Mesh(screenGeo, sweepMat); sweep.position.z = D / 2 + 0.0016; phone.add(sweep);
+const btn = (x, y, len) => { const m = new THREE.Mesh(new RoundedBoxGeometry(0.014, len, 0.032, 3, 0.006), titanium); m.position.set(x, y, 0); phone.add(m); };
+btn(-BW / 2 - 0.003, BH * 0.33, 0.055); btn(-BW / 2 - 0.003, BH * 0.235, 0.1); btn(-BW / 2 - 0.003, BH * 0.14, 0.1); btn(BW / 2 + 0.003, BH * 0.19, 0.16);
+const back = new THREE.Mesh(new THREE.ShapeGeometry(rrect(BW - 0.012, BH - 0.012, RB - 0.006), 48),
+  new THREE.MeshPhysicalMaterial({ color: 0x2c3a33, roughness: 0.42, metalness: 0.1, clearcoat: 0.6, clearcoatRoughness: 0.35 }));
+back.rotation.y = Math.PI; back.position.z = -D / 2 - 0.0004; phone.add(back);
+const cam = new THREE.Group(); cam.position.set(BW / 2 - 0.05 - 0.17, BH / 2 - 0.05 - 0.17, -D / 2); phone.add(cam);
+const plate = new THREE.Mesh(new THREE.ExtrudeGeometry(rrect(0.34, 0.34, 0.085), { depth: 0.008, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.004, bevelSegments: 4, curveSegments: 24 }),
+  new THREE.MeshPhysicalMaterial({ color: 0x28322d, roughness: 0.2, metalness: 0.2, clearcoat: 1 }));
+plate.rotation.y = Math.PI; cam.add(plate);
+const lensRing = new THREE.MeshPhysicalMaterial({ color: 0x8d9097, metalness: 1, roughness: 0.25 });
+const lensGlass = new THREE.MeshPhysicalMaterial({ color: 0x05070d, roughness: 0.02, metalness: 0.2, clearcoat: 1, iridescence: 0.6, iridescenceIOR: 1.6 });
+for (const [x, y] of [[0.075, 0.075], [0.075, -0.075], [-0.07, 0]]) {
+  const r = new THREE.Mesh(new THREE.CylinderGeometry(0.063, 0.063, 0.022, 48), lensRing); r.rotation.x = Math.PI / 2; r.position.set(x, y, -0.02); cam.add(r);
+  const l = new THREE.Mesh(new THREE.SphereGeometry(0.05, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), lensGlass); l.rotation.x = -Math.PI / 2; l.scale.y = 0.25; l.position.set(x, y, -0.031); cam.add(l);
+}
+const ripples = [0, 1, 2, 3].map(() => { const m = new THREE.Mesh(new THREE.RingGeometry(0.7, 1, 48), new THREE.MeshBasicMaterial({ color: 0x7dffc0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false })); m.position.z = D / 2 + 0.002; phone.add(m); return m; });
+const shock = new THREE.Mesh(new THREE.RingGeometry(0.96, 1, 96), new THREE.MeshBasicMaterial({ color: 0x8dffc8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+scene.add(shock);
+const key = new THREE.DirectionalLight(0xffffff, 1.4); key.position.set(-3, 4, 5); scene.add(key);
+const rimL = new THREE.PointLight(0x2fd27a, 7, 8); rimL.position.set(-2.2, 1.4, 0.6); scene.add(rimL);
+const rimR = new THREE.PointLight(0x9dffc9, 5, 8); rimR.position.set(2.2, -0.8, 0.8); scene.add(rimR);
+// a soft contact shadow under the phone
+const shadowTex = (() => { const c = canvas(256, 64), x = c.getContext('2d'), gr = x.createRadialGradient(128, 32, 0, 128, 32, 128); gr.addColorStop(0, 'rgba(0,0,0,.75)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.scale(1, 0.25); x.fillRect(0, 0, 256, 256); return new THREE.CanvasTexture(c); })();
+const contact = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.38), new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0 }));
+scene.add(contact);
+
+// ───────────────────────── the SCHIZODIO coin and the fee stream (buyback) ─────────────────────────
+function discTexture(logo, ring = '#7dffc0') {
+  const c = canvas(256, 256), x = c.getContext('2d');
+  const gr = x.createRadialGradient(128, 128, 60, 128, 128, 128); gr.addColorStop(0, ring + '00'); gr.addColorStop(0.78, ring + '00'); gr.addColorStop(0.86, ring + 'aa'); gr.addColorStop(1, ring + '00');
+  x.fillStyle = gr; x.fillRect(0, 0, 256, 256);
+  x.save(); x.beginPath(); x.arc(128, 128, 92, 0, Math.PI * 2); x.closePath(); x.fillStyle = '#0b0d16'; x.fill(); x.clip(); x.drawImage(logo, 36, 36, 184, 184); x.restore();
+  x.lineWidth = 5; x.strokeStyle = 'rgba(255,255,255,.55)'; x.beginPath(); x.arc(128, 128, 93, 0, Math.PI * 2); x.stroke();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+
+// ───────────────────────── the 2D layer ─────────────────────────
+const DISPLAY = "'Unbounded', system-ui, sans-serif", UI = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+function tinted(im, color, w = im.width, h = im.height) { const c = canvas(w, h), x = c.getContext('2d'); x.drawImage(im, 0, 0, w, h); x.globalCompositeOperation = 'source-in'; x.fillStyle = color; x.fillRect(0, 0, w, h); return c; }
+const words = (line) => line.split(' ').map((w) => ({ text: w.replace(/\*/g, ''), hi: /\*/.test(w) }));
+
+// The scenes: a headline over each part of the demo (times from record.mjs's marks).
+const SCENES = (at, rec) => [
+  { from: at('board', 0.3) + 0.15, kicker: 'MELTING FACE', title: ['The NFT market', 'for *Starknet.*'], sub: "Schizodio and Starknet's collections, in one place." },
+  { from: at('login', 6), kicker: 'NO WALLET? NO PROBLEM', title: ['Log in', 'with *Google.*'], sub: 'Or Discord. It makes you a Starknet account — no app, no seed phrase.', callout: true },
+  { from: at('account', 11) + 0.3, kicker: 'YOUR ACCOUNT', title: ['A Starknet account', 'in *seconds.*'], sub: 'Ready to buy, sell and make offers.' },
+  { from: at('listed', 15), kicker: 'BUY · SELL · OFFER', title: ['Find', '*the one.*'], sub: 'Listings, offers on single NFTs and on whole collections.' },
+  { from: at('item', 20), kicker: 'HOLO CARDS', title: ['Hold it', '*in your hand.*'], sub: 'Every NFT on a card that tilts and catches the light.' },
+  { from: at('traits', 24), kicker: 'RARITY', title: ['Flip it.', '*See its rank.*'], sub: 'Its rarity rank and every trait, rarest first.' },
+  { from: at('buy', 28), kicker: 'CREATORS PAID', title: ['Royalties on', '*every sale.*'], sub: 'Creators are paid every time their art sells.' },
+  { from: at('activity', 33), kicker: 'LIVE FROM THE CHAIN', title: ['Every sale.', '*Live.*'], sub: 'Sales, listings and offers, straight from Starknet.' },
+];
+// One headline block at the top. p: 0→1 coming in, q: 0→1 going out.
+function headline(c, p, q, t, y0 = 170 * U) {
+  if (p <= 0 || q >= 1) return;
+  const size = (c.size || 82) * U, lh = size * 1.14, out = eInOut(q);
+  g.save();
+  g.globalAlpha = 1 - out; g.translate(0, -out * 40 * U);
+  if (out > 0) g.filter = `blur(${(out * 14 * U).toFixed(1)}px)`;
+  g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+  // kicker: spaced capitals between two lines that draw outwards
+  const kp = eOut(p * 2.2);
+  g.font = `700 ${22 * U}px ${DISPLAY}`; g.letterSpacing = `${(0.34 * 22 + (1 - kp) * 12) * U}px`;
+  g.fillStyle = MINT; g.globalAlpha = (1 - out) * kp;
+  g.fillText(c.kicker, W / 2, y0);
+  const kw = g.measureText(c.kicker).width / 2 + 26 * U, ll = 46 * U * kp;
+  g.fillRect(W / 2 - kw - ll, y0 - 8 * U, ll, 2 * U); g.fillRect(W / 2 + kw, y0 - 8 * U, ll, 2 * U);
+  g.globalAlpha = 1 - out; g.letterSpacing = `${-0.015 * size}px`;
+  let y = y0 + 18 * U;
+  g.font = `900 ${size}px ${DISPLAY}`;
+  let wi = 0;
+  for (const line of c.title) {
+    y += lh;
+    const ws = words(line), space = g.measureText(' ').width, widths = ws.map((w) => g.measureText(w.text).width);
+    const total = widths.reduce((a, b) => a + b, 0) + space * (ws.length - 1);
+    let x = W / 2 - total / 2;
+    ws.forEach((w, i) => {
+      const k = clamp((p - 0.06 - wi++ * 0.07) * 2.6), e = eOut(k);
+      if (k > 0) {
+        g.save(); g.textAlign = 'left'; g.globalAlpha = (1 - out) * e;
+        if (k < 1) g.filter = `blur(${((1 - e) * 16 * U).toFixed(1)}px)`;
+        const dy = (1 - e) * 60 * U;
+        if (w.hi) {
+          const gr = g.createLinearGradient(x, y - size, x + widths[i], y); gr.addColorStop(0, '#ffffff'); gr.addColorStop(1, MINT);
+          g.fillStyle = gr; g.shadowColor = 'rgba(47,210,122,.55)'; g.shadowBlur = 40 * U;
+        } else { g.fillStyle = '#ffffff'; g.shadowColor = 'rgba(160,255,210,.22)'; g.shadowBlur = 26 * U; }
+        g.fillText(w.text, x, y + dy);
+        g.restore();
+      }
+      x += widths[i] + space;
+    });
+  }
+  if (c.sub) {
+    const sp = eOut((p - 0.35) * 2);
+    g.globalAlpha = (1 - out) * sp; g.font = `500 ${31 * U}px ${UI}`; g.letterSpacing = '0px'; g.fillStyle = 'rgba(225,240,232,.8)';
+    const maxW = 900 * U, lines2 = []; let cur = '';
+    for (const w of c.sub.split(' ')) { const tryL = cur ? cur + ' ' + w : w; if (g.measureText(tryL).width > maxW && cur) { lines2.push(cur); cur = w; } else cur = tryL; }
+    lines2.push(cur);
+    lines2.forEach((l, i) => g.fillText(l, W / 2, y + 66 * U + i * 44 * U + (1 - sp) * 16 * U));
+  }
+  g.restore();
+}
+function flare(x, y, a, color = '120,255,190', len = 1) {
+  if (a <= 0.003) return;
+  g.save(); g.globalCompositeOperation = 'lighter';
+  g.translate(x, y); g.scale(len * 7, 0.2);
+  let gr = g.createRadialGradient(0, 0, 0, 0, 0, 160 * U); gr.addColorStop(0, `rgba(${color},${0.85 * a})`); gr.addColorStop(1, `rgba(${color},0)`);
+  g.fillStyle = gr; g.fillRect(-160 * U, -160 * U, 320 * U, 320 * U);
+  g.restore(); g.save(); g.globalCompositeOperation = 'lighter';
+  gr = g.createRadialGradient(x, y, 0, x, y, 130 * U); gr.addColorStop(0, `rgba(255,255,255,${0.85 * a})`); gr.addColorStop(0.25, `rgba(${color},${0.4 * a})`); gr.addColorStop(1, `rgba(${color},0)`);
+  g.fillStyle = gr; g.fillRect(x - 130 * U, y - 130 * U, 260 * U, 260 * U);
+  g.restore();
+}
+// A glass pill: an icon, an arrow, the face, a line of text. Floats beside the phone.
+function glassPill(x, y, w, h, a) {
+  g.save(); g.globalAlpha = a;
+  g.shadowColor = 'rgba(0,0,0,.5)'; g.shadowBlur = 40 * U; g.shadowOffsetY = 14 * U;
+  g.fillStyle = 'rgba(16,24,20,.78)'; g.beginPath(); g.roundRect(x, y, w, h, h / 2); g.fill();
+  g.shadowColor = 'transparent';
+  const gr = g.createLinearGradient(x, y, x + w, y + h); gr.addColorStop(0, 'rgba(157,255,201,.7)'); gr.addColorStop(1, 'rgba(255,255,255,.12)');
+  g.strokeStyle = gr; g.lineWidth = 2 * U; g.stroke();
+  g.restore();
+}
+const grains = [0, 1, 2, 3].map((s) => { const c = canvas(512, 512), x = c.getContext('2d'), d = x.createImageData(512, 512); for (let i = 0; i < d.data.length; i += 4) { const v = hash(i * 0.013 + s * 91.7) * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 255; } x.putImageData(d, 0, 0); return c; });
+const vignette = (() => { const c = canvas(W, H), x = c.getContext('2d'); const gr = x.createRadialGradient(W / 2, H * 0.5, H * 0.28, W / 2, H * 0.5, H * 0.78); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,.7)'); x.fillStyle = gr; x.fillRect(0, 0, W, H); return c; })();
+
+// ───────────────────────── setup from the recording's log ─────────────────────────
+let L, A = {}, T = {}, scenes = [], stream = [], coin, coinGlow, coinRings = [];
+const STATUS = 54 * 3;
+window.init = async (log) => {
+  L = log;
+  for (const w of ['700', '900']) { const f = new FontFace('Unbounded', `url(/assets/unbounded-${w}.woff2)`, { weight: w }); await f.load(); document.fonts.add(f); }
+  A.melt = await img('/assets/melt-logo.webp'); A.schizo = await img('/assets/schizodio-logo.png'); A.google = await img('/assets/google.png');
+  A.tok = {};
+  for (const n of ['schizodio', 'strk', 'eth', 'usdc', 'wbtc', 'lords', 'brother', 'slay']) A.tok[n] = await img(`/assets/t-${n}.webp`);
+  const mk = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.3), new THREE.MeshPhysicalMaterial({ map: new THREE.CanvasTexture(tinted(A.melt, '#c9d4cc', 256, 256)), transparent: true, metalness: 0.9, roughness: 0.25 }));
+  mk.material.map.colorSpace = THREE.SRGBColorSpace; mk.rotation.y = Math.PI; mk.position.set(0, -0.05, -D / 2 - 0.001); phone.add(mk);
+
+  // timeline (seconds of the finished video)
+  const FPS = log.fps, rec = log.frames / FPS, m = log.marks || {};
+  T.fps = FPS; T.rise = 3.3; T.rec0 = 4.4; T.recEnd = T.rec0 + rec; T.bb = T.recEnd; T.outro = T.bb + 7.2; T.total = T.outro + 6.2;
+  const at = (k, d) => T.rec0 + (m[k] ?? d);
+  const plan = SCENES(at, rec);
+  for (let i = 0; i < plan.length; i++) { const c = plan[i]; if (i) c.from = Math.max(c.from, plan[i - 1].from + 3.0); }
+  for (let i = 0; i < plan.length; i++) plan[i].to = i + 1 < plan.length ? plan[i + 1].from - 0.05 : T.recEnd - 0.1;
+  scenes = plan.filter((c) => c.from < T.recEnd - 1.5);
+  T.google = at('google', 9); T.account = at('account', 11);
+
+  // the buyback: fees stream from the phone up into the SCHIZODIO coin
+  const feeTok = ['strk', 'eth', 'usdc', 'strk', 'brother', 'wbtc', 'strk', 'lords', 'slay', 'eth'];
+  const feeTex = feeTok.map((n) => discTexture(A.tok[n], '#7dffc0'));
+  for (let i = 0; i < 40; i++) {
+    const trail = [];
+    for (let j = 0; j < 6; j++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: feeTex[i % feeTex.length], transparent: true, depthWrite: false, opacity: j ? 0.3 / j : 1, blending: j ? THREE.AdditiveBlending : THREE.NormalBlending })); s.visible = false; scene.add(s); trail.push(s); }
+    stream.push({ trail, t0: 1.2 + i * 0.1 + hash(i) * 0.08, dur: 0.85 + hash(i + 3) * 0.3, ox: (hash(i + 7) - 0.5) * 0.6, lift: (hash(i + 2) - 0.5) * 1.4 });
+  }
+  const faceC = canvas(1024, 1024), fx2 = faceC.getContext('2d');
+  { const gr = fx2.createRadialGradient(512, 440, 60, 512, 512, 512); gr.addColorStop(0, '#123b2a'); gr.addColorStop(1, '#03100a'); fx2.fillStyle = gr; fx2.fillRect(0, 0, 1024, 1024);
+    fx2.save(); fx2.translate(512, 512); fx2.rotate(-Math.PI / 2); fx2.drawImage(A.schizo, -360, -360, 720, 720); fx2.restore();
+    fx2.lineWidth = 28; fx2.strokeStyle = '#5dffb0'; fx2.beginPath(); fx2.arc(512, 512, 470, 0, Math.PI * 2); fx2.stroke();
+    fx2.lineWidth = 6; fx2.strokeStyle = 'rgba(255,255,255,.6)'; fx2.beginPath(); fx2.arc(512, 512, 438, 0, Math.PI * 2); fx2.stroke(); }
+  const faceT = new THREE.CanvasTexture(faceC); faceT.colorSpace = THREE.SRGBColorSpace;
+  const faceM = new THREE.MeshBasicMaterial({ map: faceT, toneMapped: false, color: 0xdddddd });
+  const rimM = new THREE.MeshPhysicalMaterial({ color: 0x5fe0a0, metalness: 1, roughness: 0.22 });
+  coin = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.085, 128), [rimM, faceM, faceM]); coin.visible = false; scene.add(coin);
+  { const c = canvas(256, 256), x = c.getContext('2d'), gr = x.createRadialGradient(128, 128, 0, 128, 128, 128); gr.addColorStop(0, 'rgba(90,255,170,1)'); gr.addColorStop(0.35, 'rgba(60,220,140,.45)'); gr.addColorStop(1, 'rgba(40,180,110,0)'); x.fillStyle = gr; x.fillRect(0, 0, 256, 256);
+    coinGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); coinGlow.visible = false; scene.add(coinGlow); }
+  coinRings = [0, 1, 2, 3, 4].map(() => { const r = new THREE.Mesh(new THREE.RingGeometry(0.95, 1, 96), new THREE.MeshBasicMaterial({ color: 0x8dffc8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })); scene.add(r); return r; });
+  T.flow = []; let f = 0;
+  for (let i = 0; i <= Math.ceil(T.total * FPS) + 2; i++) { const t = i / FPS; T.flow.push(f); f += speed(t) / FPS; }
+  return { total: T.total, frames: Math.round(T.total * FPS) };
+};
+function speed(t) { return 0.04 + 0.6 * ss(0, 1, t) * (1 - ss(1.5, 2.5, t)) + 5 * ss(T.rise - 0.2, T.rise + 0.3, t) * (1 - ss(T.rise + 0.6, T.rec0 + 0.6, t)) + 2.5 * ss(T.bb + 1, T.bb + 1.6, t) * (1 - ss(T.bb + 5, T.bb + 6.5, t)) + 3 * ss(T.outro - 0.5, T.outro, t) * (1 - ss(T.outro + 0.3, T.outro + 1.4, t)); }
+// The moments the soundtrack hits (audio.mjs): impacts, whooshes, taps, risers.
+window.events = () => {
+  const tr = (p) => T.rec0 + p.t;
+  return {
+    total: T.total, rise: T.rise, land: T.rec0 - 0.05, bb: T.bb, outro: T.outro, google: T.google, account: T.account,
+    scenes: scenes.map((c) => c.from), taps: L.taps.filter((p) => !p.swipe).map(tr), swipes: L.taps.filter((p) => p.swipe).map(tr),
+    coinHits: stream.map((s) => T.bb + s.t0 + s.dur),
+  };
+};
+
+// ───────────────────────── the screen: status bar + the recorded frame ─────────────────────────
+const shot = new Image(); let shotSrc = '';
+async function paintScreen(src) {
+  if (src !== shotSrc) { shot.src = src; await shot.decode(); shotSrc = src; } else return;
+  sg.drawImage(shot, 0, STATUS, 1170, 2532 - STATUS);
+  const px = sg.getImageData(10, STATUS + 2, 1, 1).data;
+  sg.fillStyle = `rgb(${px[0]},${px[1]},${px[2]})`; sg.fillRect(0, 0, 1170, STATUS);
+  const light = px[0] + px[1] + px[2] > 380, ink = light ? '#000' : '#fff';
+  sg.fillStyle = ink; sg.font = `600 ${17 * 3}px ${UI}`; sg.textAlign = 'center'; sg.textBaseline = 'middle'; sg.fillText('9:41', 64 * 3, 30 * 3);
+  for (let i = 0; i < 4; i++) sg.fillRect((294 + i * 5.2) * 3, (34 - 3 - i * 2.4) * 3, 3.2 * 3, (3 + i * 2.4) * 3);
+  sg.save(); sg.translate(329 * 3, 35.5 * 3); sg.strokeStyle = ink; sg.lineCap = 'round';
+  for (let i = 0; i < 3; i++) { sg.lineWidth = 2.3 * 3; sg.beginPath(); sg.arc(0, 0, (2.4 + i * 3.8) * 3, -Math.PI * 0.76, -Math.PI * 0.24); sg.stroke(); }
+  sg.restore();
+  sg.strokeStyle = light ? 'rgba(0,0,0,.4)' : 'rgba(255,255,255,.45)'; sg.lineWidth = 3; sg.beginPath(); sg.roundRect(341 * 3, 24.5 * 3, 25 * 3, 12 * 3, 4 * 3); sg.stroke();
+  sg.fillStyle = ink; sg.beginPath(); sg.roundRect(343 * 3, 26.5 * 3, 18 * 3, 8 * 3, 2.5 * 3); sg.fill(); sg.fillRect(367.3 * 3, 28.5 * 3, 1.6 * 3, 4 * 3);
+  sg.fillStyle = '#000'; sg.beginPath(); sg.roundRect(1170 / 2 - 63 * 3, 11 * 3, 126 * 3, 37 * 3, 18.5 * 3); sg.fill();
+  sg.fillStyle = 'rgba(255,255,255,.75)'; sg.beginPath(); sg.roundRect(1170 / 2 - 67 * 3, 2532 - 13 * 3, 134 * 3, 5 * 3, 2.5 * 3); sg.fill();
+  sgS.drawImage(scr, 0, 0, scrS.width, scrS.height);
+  screenTex.needsUpdate = true;
+}
+
+// ───────────────────────── one frame ─────────────────────────
+// Each scene holds the phone at its own slow angle (it glides between them): [yaw, pitch, roll].
+const POSES = [[-0.3, 0.12, 0.05], [0.26, 0.1, -0.05], [-0.18, 0.06, 0.03], [0.3, 0.12, -0.06], [-0.24, 0.08, 0.04], [0.2, 0.1, -0.04], [-0.28, 0.12, 0.05], [0.24, 0.08, -0.04]];
+function poseAt(t) {
+  let j = -1; for (let k = 0; k < scenes.length; k++) if (t >= scenes[k].from - 0.7) j = k;
+  const P = (k) => POSES[Math.max(0, k) % POSES.length];
+  if (j < 0) return P(0);
+  const s0 = scenes[j].from - 0.7, k = eInOut((t - s0) / 1.6), a = P(j - 1), b = P(j);
+  return j === 0 ? b : a.map((v, i) => lerp(v, b[i], k));
+}
+const PHONE_Y = -0.3; // the phone sits low: the headline owns the top of the frame
+window.draw = async (i) => {
+  const FPS = T.fps, t = i / FPS;
+  const ri = Math.max(0, Math.min(L.frames - 1, Math.floor((t - T.rec0) * FPS)));
+  await paintScreen(`/src/${String(ri + 1).padStart(5, '0')}.jpg`);
+  const flowV = T.flow[Math.min(i, T.flow.length - 1)];
+  const tr = t - T.rec0;
+  let flash = 0, ca = 0, camShake = 0;
+
+  // ── the particle face: builds (0.2→2.3 s), holds, bursts as the phone rises (T.rise), builds again for the outro
+  const formIn = ss(0.15, 2.4, t), burst = ss(T.rise - 0.1, T.rise + 1.2, t);
+  const formOut = ss(T.outro + 0.3, T.outro + 2.6, t);
+  const inOutro = t >= T.outro;
+  faceMat.uniforms.form.value = inOutro ? formOut : formIn;
+  faceMat.uniforms.burst.value = inOutro ? 0 : burst;
+  faceMat.uniforms.t.value = t; faceMat.uniforms.amt.value = inOutro ? 1 : ss(0.05, 0.5, t) * (1 - ss(T.rise + 0.6, T.rise + 1.3, t));
+  face.visible = t < T.rise + 1.4 || inOutro;
+  face.position.set(0, inOutro ? 0.62 : 0.28, 0);
+  face.rotation.set(0.04 * Math.sin(t * 0.7), 0.42 * Math.sin(t * 0.45) * (inOutro ? 0.6 : 1) + (inOutro ? 0 : (1 - formIn) * 1.2), 0);
+
+  // ── the phone: rises out of the burst, then holds each scene's angle with a gentle drift
+  const rise = clamp((t - T.rise) / (T.rec0 - T.rise));
+  const pose = poseAt(t);
+  let px = 0, py = PHONE_Y, pz = 0, ry = pose[0], rx = pose[1], rz = pose[2];
+  ry += 0.04 * noise(t * 0.3, 1); rx += 0.03 * noise(t * 0.35, 2); rz += 0.012 * noise(t * 0.22, 3); py += 0.025 * noise(t * 0.4, 4);
+  const e = eExpo(rise);
+  py = lerp(-3.4, py, e); pz = lerp(-2.5, pz, e); ry = lerp(-Math.PI * 2 - 0.6, ry, eOut(rise)); rx = lerp(0.9, rx, e);
+  let show = t >= T.rise;
+  // ripples on the screen where it was touched
+  const recent = L.taps.filter((p) => !p.swipe && tr - p.t >= 0 && tr - p.t < 0.6).slice(-4);
+  ripples.forEach((r, j) => { const p = recent[j]; if (!p) { r.material.opacity = 0; return; } const k = (tr - p.t) / 0.6;
+    r.position.x = (p.x - 0.5) * SW; r.position.y = (0.5 - (STATUS / 3 + p.y * 790) / 844) * SH; r.scale.setScalar(0.02 + 0.09 * eOut(k)); r.material.opacity = (1 - k) * 0.85; });
+  const land = T.rec0 - 0.05;
+  flash += pulse(t, land, 7) * 0.06; ca += pulse(t, land, 5) * 0.01; camShake += pulse(t, land, 4);
+  shock.position.set(px, py, pz - 0.05); { const k = clamp((t - land) / 1.1); shock.scale.setScalar(0.9 + 2.6 * eOut(k)); shock.material.opacity = t > land ? (1 - k) * 0.7 : 0; }
+
+  // ── the buyback: the phone eases down and back, the coin arrives above it, fees stream up into it
+  const inBB = t >= T.bb && t < T.outro;
+  const bk = eInOut((t - T.bb) / 1.3);
+  if (t >= T.bb) { py = lerp(py, -1.75, bk); pz = lerp(pz, -0.7, bk); rx = lerp(rx, 0.38, bk); ry = lerp(ry, 0.0, bk); rz = lerp(rz, 0, bk); }
+  const coinIn = eBack((t - T.bb - 0.5) / 0.9), coinX = 0, coinY = 0.08;
+  let hit = 0;
+  coin.visible = coinGlow.visible = t >= T.bb + 0.4 && t < T.outro + 0.5;
+  for (const s of stream) {
+    const k = (t - T.bb - s.t0) / s.dur, arrive = T.bb + s.t0 + s.dur; hit += pulse(t, arrive, 9) * (t >= arrive ? 1 : 0);
+    s.trail.forEach((sp, j) => {
+      const kk = k - j * 0.035; sp.visible = inBB && kk > 0 && kk < 1;
+      if (!sp.visible) return;
+      const q = eInOut(kk), x0 = px + s.ox * 0.7, y0 = py + 0.8, x2 = coinX, y2 = coinY;
+      const cx = (x0 + x2) / 2 + s.lift, cy = (y0 + y2) / 2;
+      sp.position.set((1 - q) ** 2 * x0 + 2 * (1 - q) * q * cx + q * q * x2, (1 - q) ** 2 * y0 + 2 * (1 - q) * q * cy + q * q * y2, 0.3 * Math.sin(q * Math.PI) + (pz + 0.1) * (1 - q));
+      sp.scale.setScalar(0.17 * eBack(kk * 5) * (1 - ss(0.85, 1, kk) * 0.7) * (j ? 1 - j * 0.12 : 1));
+    });
+  }
+  const coinSpin = (t - T.bb) * 1.1 + 4 * (1 - eOut((t - T.bb - 0.5) / 1.4));
+  const outK = eInOut((t - T.outro) / 0.7);
+  coin.position.set(coinX, coinY + outK * 2.5, -0.1); coin.rotation.set(Math.PI / 2 + 0.15 * Math.sin(t * 1.3), 0, 0); coin.rotateOnWorldAxis(new THREE.Vector3(0, 1, 0), coinSpin);
+  coin.scale.setScalar(Math.max(0.001, coinIn) * (1 + 0.06 * Math.min(hit, 2)) * (1 - outK * 0.6));
+  coinGlow.position.set(coinX, coinY + outK * 2.5, -0.4); coinGlow.scale.setScalar((2.2 + 0.45 * Math.min(hit, 2)) * Math.max(0, coinIn)); coinGlow.material.opacity = (0.6 + 0.3 * Math.min(hit, 1.5)) * (1 - outK);
+  coinRings.forEach((r, j) => { const at0 = T.bb + 2.2 + j * 1.0, k = clamp((t - at0) / 1.2); r.visible = inBB && t > at0 && k < 1; r.position.set(coinX, coinY, -0.05); r.scale.setScalar(0.6 + 1.4 * eOut(k)); r.material.opacity = (1 - k) * 0.8; });
+  flash += pulse(t, T.bb + 0.55, 6) * 0.04; ca += pulse(t, T.bb + 0.55, 5) * 0.006 + 0.0012 * Math.min(hit, 2);
+  // the outro: the phone drops away
+  if (t >= T.outro) { const k = eInOut((t - T.outro) / 0.8); py = lerp(py, -4.2, k); rx = lerp(rx, 0.9, k); }
+  if (t >= T.outro + 0.9) show = false;
+  phone.visible = show;
+  phone.position.set(px, py, pz); phone.rotation.set(rx, ry, rz);
+  contact.visible = show; contact.position.set(px, py - BH / 2 - 0.12, pz - 0.2); contact.rotation.x = -Math.PI / 2 + 0.25; contact.material.opacity = 0.75 * e * (1 - bk);
+  // light sweeps across the glass at the landing and at every scene change
+  let sw = -1, swa = 0;
+  for (const s0 of [land - 0.1, ...scenes.map((c) => c.from - 0.3)]) { const k = (t - s0) / 0.9; if (k > 0 && k < 1) { sw = -0.4 + k * 2.2; swa = Math.sin(k * Math.PI) * 0.2; } }
+  sweepMat.uniforms.s.value = sw; sweepMat.uniforms.a.value = swa;
+
+  // ── the camera: a slow push through each scene; the intro and outro from a little further out
+  let dist = 5.35 - 0.25 * ss(T.rec0, T.rec0 + 6, t) + 0.12 * Math.sin(t * 0.21);
+  if (t < T.rec0) dist = lerp(6.2, 5.35, ss(0, T.rec0, t));
+  let tx = 0, ty = 0.02, yaw = 0.05 * Math.sin(t * 0.17), pitch = 0.02;
+  if (t >= T.bb) { const k = eInOut((t - T.bb) / 1.4); dist = lerp(dist, 5.6, k); ty = lerp(ty, 0.05, k); }
+  if (inOutro) { dist = 5.6 - 0.35 * ss(T.outro, T.total, t); ty = 0.05; yaw = 0.03 * Math.sin(t * 0.3); }
+  const sh = camShake * 0.04;
+  camera.position.set(tx + dist * Math.sin(yaw) + noise(t * 9, 7) * sh + 0.02 * noise(t * 0.25, 11), ty + dist * Math.sin(pitch) + noise(t * 9, 8) * sh + 0.018 * noise(t * 0.3, 12), dist * Math.cos(yaw));
+  camera.lookAt(tx, ty, 0);
+
+  // flashes: the burst, the outro
+  flash += ss(T.rise - 0.15, T.rise, t) * (1 - ss(T.rise, T.rise + 0.45, t)) * 0.3 + ss(T.outro - 0.1, T.outro + 0.05, t) * (1 - ss(T.outro + 0.05, T.outro + 0.5, t)) * 0.22;
+  ca += ss(T.rise - 0.2, T.rise, t) * (1 - ss(T.rise, T.rise + 0.7, t)) * 0.025;
+
+  bgMat.uniforms.t.value = t; bgMat.uniforms.amt.value = ss(0, 1.4, t); bgMat.uniforms.gold.value = ss(T.bb + 0.2, T.bb + 1.6, t) * (1 - ss(T.outro, T.outro + 1.5, t)) * 0.6;
+  const gp = new THREE.Vector3(inBB ? coinX : inOutro || t < T.rise ? 0 : px, inBB ? coinY : inOutro ? 0.62 : t < T.rise ? 0.28 : py + 0.3, -9).project(camera);
+  bgMat.uniforms.glow.value.set(gp.x * 0.5 + 0.5, gp.y * 0.5 + 0.5); bgMat.uniforms.glowAmt.value = ss(0.6, 2.4, t);
+  pMat.uniforms.t.value = t; pMat.uniforms.flow.value = flowV; pMat.uniforms.amt.value = ss(0.2, 1.2, t);
+  bloom.strength = 0.55 + pulse(t, land, 3) * 0.4 + 0.1 * Math.min(hit, 2) + 0.35 * (t < T.rise + 1 ? ss(1.5, 2.4, t) : 0) + 0.3 * ss(T.outro + 1.2, T.outro + 2.6, t);
+  fx.uniforms.ca.value = ca;
+  renderer.setRenderTarget(bgRT); renderer.render(bgScene, bgCam); renderer.setRenderTarget(null);
+  composer.render();
+
+  // ── 2D layer
+  g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.filter = 'none';
+  g.drawImage(renderer.domElement, 0, 0);
+
+  // intro type: the name forms under the face, then blows away with the burst
+  if (t < T.rec0) {
+    const nk = clamp((t - 1.45) / 0.9), za = 1 - ss(T.rise - 0.1, T.rise + 0.4, t), zs = 1 + 0.6 * ss(T.rise - 0.1, T.rise + 0.5, t);
+    if (nk > 0 && za > 0) {
+      g.save(); g.globalAlpha = eOut(nk) * za; g.textAlign = 'center'; g.translate(W / 2, H * 0.67); g.scale(zs, zs);
+      if (nk < 1 || za < 1) g.filter = `blur(${((1 - eOut(nk)) * 12 * U + (1 - za) * 20 * U).toFixed(1)}px)`;
+      g.font = `900 ${92 * U}px ${DISPLAY}`; g.letterSpacing = `${(6 + 36 * (1 - eOut(nk))) * U}px`;
+      g.shadowColor = 'rgba(47,210,122,.6)'; g.shadowBlur = 44 * U; g.fillStyle = '#fff'; g.fillText('MELTING FACE', 0, 0);
+      const kk = eOut((t - 2.05) / 0.7);
+      g.globalAlpha = kk * za; g.font = `700 ${25 * U}px ${DISPLAY}`; g.letterSpacing = `${(14 + 16 * (1 - kk)) * U}px`; g.fillStyle = MINT; g.shadowBlur = 20 * U;
+      g.fillText('THE NFT MARKETPLACE ON STARKNET', 0, 78 * U);
+      g.restore();
+    }
+    flare(lerp(-W * 0.3, W / 2, eOut((t - 0.9) / 0.9)), H * 0.42, ss(0.9, 1.4, t) * (1 - ss(2.0, 3.0, t)) * 0.9, '120,255,190', 1.3);
+    flare(W / 2, H * 0.42, pulse(t, T.rise, 3) * 1.1, '160,255,210', 1.6);
+  }
+
+  // headlines over the demo
+  for (const c of scenes) headline(c, clamp((t - c.from) / 1.0), clamp((t - (c.to - 0.4)) / 0.4), t);
+
+  // the Google → Starknet account callout, beside the phone as the login happens
+  {
+    const a = ss(T.google - 0.2, T.google + 0.5, t) * (1 - ss(T.account + 1.6, T.account + 2.2, t));
+    if (a > 0) {
+      const made = ss(T.google + 1.0, T.google + 1.5, t);
+      const pw = 760 * U, ph = 112 * U, x = W / 2 - pw / 2, y = H * 0.9 + (1 - eOut(a)) * 40 * U + 6 * U * Math.sin(t * 2);
+      glassPill(x, y, pw, ph, a);
+      g.save(); g.globalAlpha = a;
+      const cy = y + ph / 2, r = 34 * U;
+      g.fillStyle = '#fff'; g.beginPath(); g.arc(x + 70 * U, cy, r, 0, Math.PI * 2); g.fill();
+      g.drawImage(A.google, x + 70 * U - 24 * U, cy - 24 * U, 48 * U, 48 * U);
+      // a light runs along the arrow while the account is made
+      const ax0 = x + 128 * U, ax1 = x + 214 * U, run = ((t - T.google) * 1.4) % 1;
+      g.strokeStyle = 'rgba(157,255,201,.35)'; g.lineWidth = 3 * U; g.beginPath(); g.moveTo(ax0, cy); g.lineTo(ax1, cy); g.moveTo(ax1 - 14 * U, cy - 12 * U); g.lineTo(ax1, cy); g.lineTo(ax1 - 14 * U, cy + 12 * U); g.stroke();
+      if (made < 1) { g.fillStyle = '#fff'; g.shadowColor = MINT; g.shadowBlur = 18 * U; g.beginPath(); g.arc(lerp(ax0, ax1, run), cy, 5 * U, 0, Math.PI * 2); g.fill(); g.shadowBlur = 0; }
+      // the face in a green ring: the new Starknet account
+      g.save(); g.translate(x + 272 * U, cy); g.scale(0.85 + 0.15 * eBack(made), 0.85 + 0.15 * eBack(made));
+      g.fillStyle = '#0d2a1c'; g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = GREEN; g.lineWidth = 3 * U; g.shadowColor = GREEN; g.shadowBlur = 24 * U * made; g.stroke(); g.shadowBlur = 0;
+      g.drawImage(A.melt, -24 * U, -24 * U, 48 * U, 48 * U); g.restore();
+      g.textAlign = 'left'; g.textBaseline = 'middle';
+      g.font = `700 ${30 * U}px ${DISPLAY}`; g.fillStyle = '#fff';
+      g.fillText(made > 0.5 ? 'Starknet account' : 'Making your', x + 334 * U, cy - 17 * U);
+      g.font = `500 ${26 * U}px ${UI}`; g.fillStyle = made > 0.5 ? MINT : 'rgba(225,240,232,.75)';
+      g.fillText(made > 0.5 ? 'Ready ✓  No seed phrase' : 'Starknet account…', x + 334 * U, cy + 22 * U);
+      g.restore();
+      flare(x + 272 * U, cy, pulse(t, T.google + 1.2, 4) * 0.7, '120,255,190', 0.6);
+    }
+  }
+
+  // the buyback headline, under the coin
+  if (t >= T.bb + 0.7 && t < T.outro + 0.3) {
+    headline({ kicker: 'THE MELTING FACE BUYBACK', title: ['Every market fee', 'buys *$SCHIZODIO.*'], sub: 'Market fees are swapped into SCHIZODIO, on-chain, every day.', size: 74 },
+      clamp((t - T.bb - 0.7) / 1.1), clamp((t - T.outro + 0.35) / 0.4), t);
+    const cp = new THREE.Vector3(coinX, coinY, 0).project(camera);
+    flare((cp.x * 0.5 + 0.5) * W, (0.5 - cp.y * 0.5) * H, 0.22 * Math.min(hit, 2) + 0.55 * pulse(t, T.bb + 0.55, 3), '90,255,170', 1.0);
+  }
+
+  // the outro: the face forms again, the name, the line, the address
+  if (inOutro) {
+    const nk = eOut((t - T.outro - 1.4) / 0.9), lk = eOut((t - T.outro - 2.0) / 0.9), uk = eOut((t - T.outro - 2.6) / 0.9);
+    g.save(); g.textAlign = 'center';
+    g.globalAlpha = nk; if (nk < 1) g.filter = `blur(${((1 - nk) * 12 * U).toFixed(1)}px)`;
+    g.font = `900 ${96 * U}px ${DISPLAY}`; g.letterSpacing = `${(6 + 30 * (1 - nk)) * U}px`; g.fillStyle = '#fff'; g.shadowColor = 'rgba(47,210,122,.6)'; g.shadowBlur = 44 * U;
+    g.fillText('MELTING FACE', W / 2, H * 0.6);
+    g.filter = 'none'; g.globalAlpha = lk; g.font = `500 ${40 * U}px ${UI}`; g.letterSpacing = '0px'; g.fillStyle = 'rgba(230,245,236,.9)'; g.shadowBlur = 0;
+    g.fillText('Taste the culture.', W / 2, H * 0.6 + 82 * U + (1 - lk) * 14 * U);
+    // the address in a glowing pill with a light running round its edge
+    g.globalAlpha = uk; g.font = `700 ${42 * U}px ${DISPLAY}`;
+    const label = 'schizod.io/market', tw = g.measureText(label).width + 100 * U, bh = 100 * U, bx = W / 2 - tw / 2, by = H * 0.74 + (1 - uk) * 30 * U;
+    g.fillStyle = 'rgba(8,20,14,.8)'; g.beginPath(); g.roundRect(bx, by, tw, bh, bh / 2); g.fill();
+    const rg = g.createConicGradient(t * 2.4, W / 2, by + bh / 2); rg.addColorStop(0, GREEN); rg.addColorStop(0.5, '#ffffff'); rg.addColorStop(1, GREEN);
+    g.strokeStyle = rg; g.lineWidth = 4 * U; g.shadowColor = GREEN; g.shadowBlur = 30 * U; g.stroke();
+    g.fillStyle = '#fff'; g.shadowBlur = 16 * U; g.textBaseline = 'middle'; g.fillText(label, W / 2, by + bh / 2 + 2 * U);
+    g.globalAlpha = uk * 0.8; g.font = `700 ${22 * U}px ${DISPLAY}`; g.letterSpacing = `${12 * U}px`; g.fillStyle = MINT; g.shadowBlur = 0; g.textBaseline = 'alphabetic';
+    g.fillText('LIVE NOW ON STARKNET', W / 2, by + bh + 74 * U);
+    g.restore();
+    flare(W / 2, H * 0.32, pulse(t, T.outro + 2.3, 2.5) * 0.9, '140,255,200', 1.4);
+  }
+
+  // flashes, grain, vignette, fades
+  if (flash > 0.002) { g.save(); g.globalCompositeOperation = 'lighter'; g.fillStyle = `rgba(255,255,255,${Math.min(0.9, flash)})`; g.fillRect(0, 0, W, H); g.restore(); }
+  g.save(); g.globalCompositeOperation = 'overlay'; g.globalAlpha = 0.016; g.fillStyle = g.createPattern(grains[i % 4], 'repeat'); g.translate((i * 137) % 512, (i * 71) % 512); g.fillRect(-512, -512, W + 1024, H + 1024); g.restore();
+  g.drawImage(vignette, 0, 0);
+  const fade = ss(T.total - 0.7, T.total, t) + (1 - ss(0, 0.4, t));
+  if (fade > 0) { g.fillStyle = `rgba(0,0,0,${clamp(fade)})`; g.fillRect(0, 0, W, H); }
+  return out.toDataURL('image/jpeg', 0.95);
+};
+window.ready = true;
+</script>
+</body>
+</html>
