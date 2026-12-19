@@ -49,21 +49,19 @@ window.events = () => {
 const shot = new Image(); let shotSrc = '';
 async function frame(ri) { const src = `/src/${String(ri + 1).padStart(5, '0')}.jpg`; if (src !== shotSrc) { shot.src = src; await shot.decode(); shotSrc = src; } return shot; }
 
-// The recording, filling the frame: fit to width (the site's header at the top), then zoomed in
-// on each tap (a punch-in that eases back), drifting slowly, with a jolt at every cut.
+// The recording, filling the frame at its full width: never zoomed past it, so nothing is cut off
+// at the sides. It is taller than the frame, so it pans up and down to keep each tap in view.
 function drawVideo(t, im) {
   const tr = t - T.rec0;
-  let z = 1.0 + 0.035 * ((tr % 4) / 4), cx = 0.5, cy = 0.42;
+  let cy = 0.42;
   for (const p of L.taps) {
     if (p.swipe) continue;
     const k = tr - p.t + 0.25; if (k < 0 || k > 1.3) continue;
     const e = k < 0.3 ? eOut(k / 0.3) : 1 - eInOut((k - 0.3) / 1.0);
-    z += 0.22 * e; cx = lerp(cx, p.x, e * 0.8); cy = lerp(cy, p.y, e * 0.8);
+    cy = lerp(cy, p.y, e * 0.8);
   }
-  for (const c of cuts) z += 0.12 * pulse(t, c, 7);
-  const base = W / im.width, s = base * z, dw = im.width * s, dh = im.height * s;
-  let x = W / 2 - cx * dw + (cx - 0.5) * W * 0.0, y = H * 0.48 - cy * dh;
-  x = Math.min(0, Math.max(W - dw, x)); y = Math.min(0, Math.max(H - dh, y));
+  const s = W / im.width, dw = W, dh = im.height * s;
+  const x = 0, y = dh > H ? Math.min(0, Math.max(H - dh, H * 0.48 - cy * dh)) : (H - dh) / 2;
   g.drawImage(im, x, y, dw, dh);
   return { x, y, dw, dh };
 }
@@ -156,9 +154,6 @@ window.draw = async (i) => {
     g.fillStyle = gr; g.fillRect(0, H * 0.45, W, H * 0.55);
     hand(L.cur?.[ri], v);
     for (const [at, lines, sub] of slams) slam(t, at, lines, sub);
-    // a thin progress line along the top, like a story
-    g.fillStyle = 'rgba(255,255,255,.25)'; g.fillRect(40 * U, 36 * U, W - 80 * U, 6 * U);
-    g.fillStyle = '#fff'; g.fillRect(40 * U, 36 * U, (W - 80 * U) * clamp((t - T.rec0) / T.rec), 6 * U);
     glitch(t);
     // white flash on each cut
     const fl = Math.max(...cuts.map((c) => (t >= c && t < c + 0.07 ? 1 - (t - c) / 0.07 : 0)), 0);
