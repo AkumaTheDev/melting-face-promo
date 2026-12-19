@@ -483,42 +483,107 @@ async function nft() {
   await hold(2.0);
 }
 
-// The MELTING FACE launch advert (under 20 s in all, so this part is about 11.5 s): the market,
-// the listings, a holo card tilted with a finger and flipped to its rank and traits.
-async function launch() {
-  await page.goto(`${SITE}/market/?c=schizodio`, { waitUntil: 'domcontentloaded' });
+// The MELTING FACE launch adverts (each under 20 s in all, so each recording is about 12-13 s).
+// Three different tours of the live market, nothing staged: every screen is waited for off camera
+// until it has fully loaded (prices, stats, pictures).
+async function openMarket(slug = 'schizodio') {
+  await page.goto(`${SITE}/market/?c=${slug}`, { waitUntil: 'domcontentloaded' });
   await offCamera(() => document.querySelectorAll('#grid .nft').length > 6 && !document.body.classList.contains('booting') && document.getElementById('boot')?.offsetParent == null);
   await page.evaluate(() => document.getElementById('stats')?.scrollIntoView({ block: 'center' }));
   await ready('#grid .nft .pr:not(.none)', 420000);
   await page.evaluate(() => { document.getElementById('scroll')?.scrollTo(0, 0); scrollTo(0, 0); });
   await ready('#grid .nft .pr:not(.none)');
+}
+const toView = (v) => page.evaluate((v) => document.querySelector(`button.view[data-view="${v}"]`)?.scrollIntoView({ block: 'center' }), v);
+const closeSheet = () => page.evaluate(() => { const b = document.getElementById('sheetBack'); if (b && !b.hidden) b.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+
+// 1 (launch): the tour. The Schizodio board, the listings scrolled (lots for sale), the activity
+// feed scrolled (past sales), then one of the sold NFTs opened with its price and offers.
+async function launch() {
+  await openMarket();
   mark('board');
-  await hold(1.2);
-  await scroll(W * 0.5, H * 0.7, 380, 1.2);
-  await hold(0.4);
-  await scroll(W * 0.5, H * 0.7, -380, 1.0);
+  await hold(1.0);
+  await scroll(W * 0.5, H * 0.7, 520, 1.0);
   mark('listed');
-  await page.evaluate(() => document.querySelector('button.view[data-view="listed"]')?.scrollIntoView({ block: 'center' }));
+  await toView('listed');
   await tryTap('button.view[data-view="listed"]');
   await ready('#grid .nft .pr:not(.none)');
-  await hold(0.6);
-  if (!(await page.locator('#grid button.nft').count())) { await tryTap('button.view[data-view="all"]'); await hold(0.5); }
-  mark('item');
-  await tap('#grid button.nft >> nth=1');
-  await hold(0.05);
-  await ready();
+  await hold(0.3);
+  await scroll(W * 0.5, H * 0.7, 900, 1.4);
+  await ready('#grid .nft .pr:not(.none)');
+  await hold(0.2);
+  await scroll(W * 0.5, H * 0.7, 900, 1.2);
+  await ready('#grid .nft .pr:not(.none)');
+  await hold(0.3);
+  mark('activity');
+  await toView('activity');
+  await tryTap('button.view[data-view="activity"]');
+  await ready('.act-row');
+  await hold(0.5);
+  await scroll(W * 0.5, H * 0.7, 700, 1.4);
+  await ready('.act-row');
   await hold(0.4);
-  await drag(W * 0.32, H * 0.34, W * 0.68, H * 0.44, 0.9);
-  await hold(0.1);
-  await drag(W * 0.66, H * 0.44, W * 0.36, H * 0.36, 0.8);
-  mark('traits');
-  // the rank and traits fully in (waited for off camera) before the back is filmed
-  if (await tryTap('.flip-btn')) { await ready(); await hold(2.0); }
-  else await hold(1.2);
+  mark('item');
+  if (await tryTap('.act-row[role="button"] >> nth=1')) { await ready(); await hold(1.6); } else await hold(1.0);
+}
+
+// 2 (launch2): sales first. Straight into the activity feed (past sales, scrolled), one sale
+// opened, then the listings scrolled fast.
+async function launch2() {
+  await openMarket();
+  await page.evaluate(() => document.querySelector('button.view[data-view="activity"]')?.click());
+  await ready('.act-row');
+  await page.evaluate(() => { document.querySelector('button.view[data-view="activity"]')?.scrollIntoView({ block: 'start' }); });
+  await ready('.act-row');
+  mark('activity');
+  await hold(0.8);
+  await scroll(W * 0.5, H * 0.7, 520, 1.2);
+  await ready('.act-row');
+  await hold(0.2);
+  await scroll(W * 0.5, H * 0.7, 520, 1.1);
+  await ready('.act-row');
+  await hold(0.3);
+  mark('item');
+  if (await tryTap('.act-row[role="button"] >> nth=2')) { await ready(); await hold(1.5); } else await hold(0.8);
+  await closeSheet();
+  await hold(0.2);
+  mark('listed');
+  await toView('listed');
+  await tryTap('button.view[data-view="listed"]');
+  await ready('#grid .nft .pr:not(.none)');
+  await hold(0.3);
+  await scroll(W * 0.5, H * 0.7, 1000, 1.3);
+  await ready('#grid .nft .pr:not(.none)');
+  await hold(0.2);
+  await scroll(W * 0.5, H * 0.7, 1000, 1.2);
+  await ready('#grid .nft .pr:not(.none)');
+  await hold(0.5);
+}
+
+// 3 (launch3): the collections. Schizodio, then four more Starknet collections from the strip,
+// each one's board shown with a short scroll.
+async function launch3() {
+  await openMarket();
+  mark('c0');
+  await hold(1.0);
+  await scroll(W * 0.5, H * 0.7, 420, 0.9);
+  await hold(0.2);
+  const next = [['Bloberts', 'c1'], ['Bald Kings', 'c2'], ['Shielded Cat', 'c3'], ['Ducks Frens', 'c4']];
+  for (const [name, m] of next) {
+    await scroll(W * 0.5, H * 0.6, -420, 0.5);
+    const chip = `#colls button.coll:has-text("${name}")`;
+    await page.evaluate((q) => { const el = [...document.querySelectorAll('#colls button.coll')].find((b) => b.textContent.includes(q)); el?.scrollIntoView({ inline: 'center', block: 'nearest' }); }, name);
+    if (!(await tryTap(chip))) { console.log('record: no chip', name); continue; }
+    mark(m);
+    await ready('#grid .nft');
+    await hold(0.8);
+    await scroll(W * 0.5, H * 0.7, 420, 0.8);
+    await hold(0.2);
+  }
 }
 
 try {
-  await { maker, web, nft, launch }[DEMO]();
+  await { maker, web, nft, launch, launch2, launch3 }[DEMO]();
 } catch (e) {
   if (!e.budget) throw e;
   console.log('record:', e.message);

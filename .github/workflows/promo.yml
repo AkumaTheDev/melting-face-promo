@@ -60,8 +60,8 @@ jobs:
         env:
           DEMO: ${{ matrix.demo }}
           # Spiderwebs stays at full sharpness however slow its webs are to draw (a long recording)
-          KEEP_SHARP: ${{ (matrix.demo == 'web' || matrix.demo == 'launch') && '1' || '' }}
-          BUDGET_MIN: ${{ (matrix.demo == 'web' || matrix.demo == 'launch') && '320' || '70' }}
+          KEEP_SHARP: ${{ (matrix.demo == 'web' || startsWith(matrix.demo, 'launch')) && '1' || '' }}
+          BUDGET_MIN: ${{ (matrix.demo == 'web' || startsWith(matrix.demo, 'launch')) && '320' || '70' }}
       - uses: actions/upload-artifact@v4
         with:
           name: shots-${{ matrix.demo }}
@@ -154,16 +154,16 @@ jobs:
           missing=$(for i in $(seq 1 "$n"); do f=$(printf 'frames/%05d.jpg' "$i"); [ -f "$f" ] || echo "$i"; done | head -5)
           if [ "$n" -eq 0 ] || [ -n "$missing" ]; then echo "::error::frames missing, first gaps at: $missing"; exit 1; fi
       - uses: actions/checkout@v4
-        if: ${{ matrix.demo == 'launch' }}
+        if: ${{ startsWith(matrix.demo, 'launch') }}
         with:
           sparse-checkout: promo
           path: src
       - uses: actions/setup-node@v4
-        if: ${{ matrix.demo == 'launch' }}
+        if: ${{ startsWith(matrix.demo, 'launch') }}
         with:
           node-version: 22
       # The launch advert has a soundtrack, made from its cue sheet (audio.mjs).
-      - if: ${{ matrix.demo == 'launch' }}
+      - if: ${{ startsWith(matrix.demo, 'launch') }}
         run: node src/promo/audio.mjs frames/events.json audio.wav
       - run: |
           name=promo-${{ matrix.demo }}-${{ matrix.theme }}
