@@ -614,8 +614,99 @@ async function launch3() {
   }
 }
 
+// 4 (launch4): Spiderwebs mapping $BRRR, for the cinematic advert: the map builds itself, a whale's
+// web lit with its ties, the coins followed wallet to wallet, the holders list. The advert draws
+// the fingertip: map drags are logged as pans (the pointer really moves), and the finger lifts
+// away while the map zooms.
+const BRRR = '0x067737cbee9be3e3042ca86ef41598af7cc36fa6e109193c165b854de07d1df7';
+async function lift() { for (let i = 0; i < 8 && cur.shown > 0; i++) { cur.shown = Math.max(0, cur.shown - 0.14); await shoot(); } }
+async function zoomOff(dy, s) { await lift(); const m = await mapMid(); await page.mouse.move(m.x, m.y); const n = Math.round(s * FPS); let done = 0; for (let i = 1; i <= n; i++) { const to = dy * ease(i / n); await page.mouse.wheel(0, to - done); done = to; await shoot(); } }
+async function pan(x0, y0, x1, y1, s = 1.2) {
+  await moveTo(x0, y0, 0.35);
+  log.taps.push({ t: frame / FPS, x: x0 / W, y: y0 / H, pan: true });
+  for (const sc of [0.9, 0.8, 0.74]) { cur.scale = sc; await shoot(); }
+  await page.mouse.down({ button: 'right' });
+  const n = Math.round(s * FPS);
+  for (let i = 1; i <= n; i++) { const k = ease(i / n); cur.x = x0 + (x1 - x0) * k; cur.y = y0 + (y1 - y0) * k; await page.mouse.move(cur.x, cur.y); await shoot(); }
+  await page.mouse.up({ button: 'right' });
+  for (const sc of [0.8, 0.9, 1]) { cur.scale = sc; await shoot(); }
+}
+async function lightAt(p, watch) { const m = await mapMid(); if (Math.hypot(p.x - m.x, p.y - m.y) > 12) await pan(p.x, p.y, m.x, m.y, 1.1); await hold(0.15); await tapAt(m.x, m.y); await hold(watch); }
+async function launch4() {
+  await page.goto(`${SITE}/spiderwebs/?coin=${BRRR}`, { waitUntil: 'domcontentloaded' });
+  await offCamera(() => { const b = document.querySelector('button.sw-holders:not(.sw-play-btn)'); const l = document.querySelector('.sw-loader'); return !!b && !b.hidden && (!l || l.hidden); }, 900000, undefined, 0);
+  await ready();
+  mark('map');
+  await hold(2.4);                 // the webs spin into place
+  await zoomOff(-1500, 2.0);       // in close
+  mark('lit');
+  const seen = new Set();
+  const bigs = (await tagPts(false)).filter((t) => inView(t) && /%$/.test(t.text) && !/Dust|Dead|Creator/.test(t.text));
+  const m0 = await mapMid();
+  bigs.sort((a, b) => Math.hypot(a.x - m0.x, a.y - m0.y) - Math.hypot(b.x - m0.x, b.y - m0.y));
+  if (bigs[0]) { seen.add(bigs[0].text); await lightAt(bigs[0], 2.0); } else { await tapAt(m0.x, m0.y); await hold(2.0); }
+  await zoomOff(-700, 1.4);        // in on the pulses running along its ties
+  await hold(0.6);
+  mark('path');
+  for (let hop = 0; hop < 2; hop++) {
+    const next = await nextOnPath(seen);
+    if (!next) { console.log('record: no next wallet', hop); break; }
+    seen.add(next.text);
+    await lightAt(next, 1.5);
+  }
+  mark('holders');
+  await page.evaluate(() => document.querySelector('.sw-card:not([hidden]) .sw-x')?.click());
+  await tap('button.sw-holders:not(.sw-play-btn)');
+  await hold(1.0);
+  await scroll(W * 0.6, H * 0.6, 300, 1.0);
+  await hold(1.2);
+}
+
+// 5 (launch5): the NFT market's tools, for the cinematic advert: the trait filter (rarest values
+// first, with how many share each), the grid narrowing, an NFT's card flipped to its traits and
+// rarity rank, then the Buy sheet's token picker (every token the market takes). The advert adds
+// the buyback scene after it.
+async function launch5() {
+  await openMarket();
+  mark('traits');
+  await hold(0.4);
+  await tap('#traitsBtn');
+  await hold(0.5);
+  await tap('.tf details:nth-of-type(1) summary');
+  await hold(0.6);
+  await tryTap('.tf details[open] .vals button.pill >> nth=2');
+  await hold(0.3);
+  await tap('.tf details:nth-of-type(2) summary');
+  await hold(0.5);
+  await tryTap('.tf details:nth-of-type(2) .vals button.pill >> nth=4');
+  await hold(0.6);
+  await closeSheet();
+  await hold(0.2);
+  // undo it off camera if it left nothing to show
+  if (!(await page.locator('#grid .nft').count())) { await page.evaluate(() => { document.querySelector('#traitsBtn').click(); [...document.querySelectorAll('.go-row button')].find((b) => b.textContent === 'Clear')?.click(); }); await offCamera(() => true, 5000, undefined, 600); }
+  await hold(0.6);
+  mark('rarity');
+  await tap('#grid .nft >> nth=0');
+  await hold(0.05);
+  await ready();
+  await hold(0.4);
+  if (!(await tryTap('.flip-btn'))) await tryTap('.card');
+  await hold(1.9);
+  await closeSheet();
+  await hold(0.15);
+  mark('tokens');
+  // clear the filter (off camera) so the Buy sheet has a floor to buy
+  await page.evaluate(() => { document.querySelector('#traitsBtn').click(); [...document.querySelectorAll('.go-row button')].find((b) => b.textContent === 'Clear')?.click(); });
+  await offCamera(() => true, 5000, undefined, 700);
+  await tap('#buyBtn');
+  await hold(0.05);
+  await ready();
+  await hold(0.3);
+  if (await tryTap('.trade .coin-box')) await hold(1.6); else await hold(0.8);
+}
+
 try {
-  await { maker, web, nft, launch, launch2, launch3 }[DEMO]();
+  await { maker, web, nft, launch, launch2, launch3, launch4, launch5 }[DEMO]();
 } catch (e) {
   if (!e.budget) throw e;
   console.log('record:', e.message);

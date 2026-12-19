@@ -27,7 +27,11 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { MELT_POINTS } from '/assets/melt_points.js';
 
-const W = innerWidth, H = innerHeight, U = W / 1080; // U: one "design pixel" at 1080 wide
+const W = innerWidth, H = innerHeight, U = W / 1080;
+// The look (?theme=): green = the nebula and drifting bokeh; web = spider silk spun across the
+// background; orbit = the camera swings wide round the phone; spot = a dark stage, one strong halo.
+const STYLE = new URLSearchParams(location.search).get('theme') || 'green';
+const ORBIT = STYLE === 'orbit', SPOT = STYLE === 'spot', SILK = STYLE === 'web'; // U: one "design pixel" at 1080 wide
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const lerp = (a, b, k) => a + (b - a) * k;
 const ss = (a, b, x) => { const k = clamp((x - a) / (b - a)); return k * k * (3 - 2 * k); };
@@ -92,9 +96,9 @@ const v3 = (a) => new THREE.Vector3(...a);
 // ───────────────────────── background: a slow dark nebula with a glow behind the subject ─────────────────────────
 const bgMat = new THREE.ShaderMaterial({
   depthWrite: false,
-  uniforms: { t: { value: 0 }, amt: { value: 0 }, glow: { value: new THREE.Vector2(0.5, 0.45) }, glowAmt: { value: 0 }, gold: { value: 0 } },
+  uniforms: { t: { value: 0 }, amt: { value: 0 }, glow: { value: new THREE.Vector2(0.5, 0.45) }, glowAmt: { value: 0 }, gold: { value: 0 }, silk: { value: SILK ? 1 : 0 }, neb: { value: SPOT ? 0.15 : 1 }, halo: { value: SPOT ? 2.6 : 1 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
-  fragmentShader: `uniform float t, amt, glowAmt, gold; uniform vec2 glow; varying vec2 vUv;
+  fragmentShader: `uniform float t, amt, glowAmt, gold, silk, neb, halo; uniform vec2 glow; varying vec2 vUv;
     float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
       return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
@@ -105,9 +109,18 @@ const bgMat = new THREE.ShaderMaterial({
       float f = fbm(p + 1.7 * q + t * .025);
       vec3 deep = mix(vec3(.0, .16, .09), vec3(.05, .08, .2), gold);
       vec3 hi = mix(vec3(.08, .7, .4), vec3(.2, .45, 1.), gold);
-      vec3 c = vec3(.004, .006, .007) + deep * smoothstep(.45, .98, f) * .2 + hi * smoothstep(.72, 1.1, f + q.x * .25) * .04;
+      vec3 c = vec3(.004, .006, .007) + (deep * smoothstep(.45, .98, f) * .2 + hi * smoothstep(.72, 1.1, f + q.x * .25) * .04) * neb;
       float d = distance(vUv * vec2(.5625, 1.), glow * vec2(.5625, 1.));
-      c += mix(vec3(.12, .85, .5), vec3(.25, .55, 1.), gold) * exp(-d * d * 14.) * .13 * glowAmt;
+      c += mix(vec3(.12, .85, .5), vec3(.25, .55, 1.), gold) * exp(-d * d * 14. / halo) * .13 * glowAmt * halo;
+      // spider silk: spokes from a hub above the phone and the spiral between them, slowly turning
+      if (silk > 0.) {
+        vec2 sp = (vUv - vec2(.5, .62)) * vec2(.5625, 1.); float r = length(sp), an = atan(sp.y, sp.x) + t * .02;
+        float N = 15., seg = fract(an / 6.2832 * N) - .5;
+        float spoke = smoothstep(.0045, .0, abs(seg) * 6.2832 / N * r);
+        float rr = r * cos(seg * 6.2832 / N) * (1. + .05 * sin(an * 3.));
+        float ring = smoothstep(.0045, .0, abs(fract(rr * 13. - t * .015) - .5) / 13.);
+        c += vec3(.16, .95, .58) * (spoke * .7 + ring) * silk * .085 * exp(-r * 1.5) * smoothstep(.02, .08, r);
+      }
       // a soft floor light under the phone
       c += vec3(.05, .3, .18) * exp(-pow((vUv.y - .1) * 6., 2.)) * exp(-pow((vUv.x - .5) * 2.6, 2.)) * .18 * glowAmt;
       gl_FragColor = vec4(c * amt, 1.); }`,
@@ -256,7 +269,16 @@ function tinted(im, color, w = im.width, h = im.height) { const c = canvas(w, h)
 const words = (line) => line.split(' ').map((w) => ({ text: w.replace(/\*/g, ''), hi: /\*/.test(w) }));
 
 // The scenes: a headline over each part of the demo (times from record.mjs's marks).
-const SCENES = (at, rec) => [
+const SCENES = (at, rec) => L.demo === 'launch4' ? [
+  { from: at('map', 0) + 0.1, kicker: 'SPIDERWEBS', title: ['Map any coin', 'on *Starknet.*'] },
+  { from: at('lit', 4), kicker: '$BRRR', title: ['Every wallet.', '*Every tie.*'] },
+  { from: at('path', 8), kicker: 'FOLLOW THE COINS', title: ['Wallet', '*to wallet.*'] },
+  { from: at('holders', 11), kicker: 'HOLDERS', title: ['Every holder,', '*ranked.*'] },
+] : L.demo === 'launch5' ? [
+  { from: at('traits', 0) + 0.1, kicker: 'TRAIT FILTERS', title: ['Filter by', '*any trait.*'] },
+  { from: at('rarity', 4), kicker: 'RARITY', title: ['Every trait\'s', '*rarity.*'] },
+  { from: at('tokens', 7), kicker: 'ANY TOKEN', title: ['Buy with', '*any token.*'] },
+] : [
   { from: at('board', 0) + 0.1, kicker: 'MELTING FACE', title: ['The NFT market', 'for *Starknet.*'] },
   { from: at('colour', 1.6), blank: true }, // the colours shifting under the finger speak for themselves
   { from: at('item', 4.5), kicker: 'SWIPE', title: ['Swipe', '*through them.*'] },
@@ -337,6 +359,27 @@ function glassPill(x, y, w, h, a) {
 const grains = [0, 1, 2, 3].map((s) => { const c = canvas(512, 512), x = c.getContext('2d'), d = x.createImageData(512, 512); for (let i = 0; i < d.data.length; i += 4) { const v = hash(i * 0.013 + s * 91.7) * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 255; } x.putImageData(d, 0, 0); return c; });
 const vignette = (() => { const c = canvas(W, H), x = c.getContext('2d'); const gr = x.createRadialGradient(W / 2, H * 0.5, H * 0.28, W / 2, H * 0.5, H * 0.78); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,.7)'); x.fillStyle = gr; x.fillRect(0, 0, W, H); return c; })();
 
+const SPIDER = () => L?.demo === 'launch4';
+// Spiderwebs: the intro's and outro's particles spin a spider's web instead of the face: spokes
+// from the hub and the spiral laid across them, sagging a little between spokes.
+function webShape() {
+  const N = 14, R = 0.5, rings = 11;
+  for (let i = 0; i < FN; i++) {
+    const u = hash(i * 9.13), v = hash(i * 3.71);
+    let x, y;
+    if (u < 0.36) { const a = Math.floor(v * N) / N * Math.PI * 2 + 0.1, rr = Math.sqrt(hash(i * 5.9)) * R; x = Math.cos(a) * rr; y = Math.sin(a) * rr; }
+    else {
+      const k = Math.floor(hash(i * 2.2) * rings), seg = Math.floor(v * N), f = hash(i * 7.7);
+      const a0 = seg / N * Math.PI * 2 + 0.1, a1 = (seg + 1) / N * Math.PI * 2 + 0.1, rr = R * (0.12 + 0.88 * (k + seg / N) / rings);
+      const sag = 1 - 0.07 * Math.sin(f * Math.PI);
+      const p0 = [Math.cos(a0) * rr, Math.sin(a0) * rr], p1 = [Math.cos(a1) * rr, Math.sin(a1) * rr];
+      x = (p0[0] + (p1[0] - p0[0]) * f) * sag; y = (p0[1] + (p1[1] - p0[1]) * f) * sag;
+    }
+    fTarget[i * 3] = x; fTarget[i * 3 + 1] = y; fTarget[i * 3 + 2] = (hash(i * 1.1) - 0.5) * 0.04;
+  }
+  faceGeo.attributes.position.needsUpdate = true;
+}
+
 // ───────────────────────── setup from the recording's log ─────────────────────────
 let L, A = {}, T = {}, scenes = [], stream = [], coin, coinGlow, coinRings = [];
 const STATUS = 54 * 3;
@@ -352,7 +395,9 @@ window.init = async (log) => {
   // timeline (seconds of the finished video)
   const FPS = log.fps, rec = log.frames / FPS, m = log.marks || {};
   // Never longer than 20 s: the intro 2.1 s, the demo (cut if it runs long), the outro 4.4 s.
-  T.fps = FPS; T.rise = 1.4; T.rec0 = 2.1; T.recEnd = T.rec0 + Math.min(rec, 19.6 - 4.4 - 2.1); T.bb = 1e9; T.outro = T.recEnd; T.total = T.outro + 4.4;
+  const BB = L.demo === 'launch5' ? 3.8 : 0; // launch5 ends on the buyback
+  T.fps = FPS; T.rise = 1.4; T.rec0 = 2.1; T.recEnd = T.rec0 + Math.min(rec, 19.6 - 4.4 - 2.1 - BB); T.bb = BB ? T.recEnd : 1e9; T.outro = T.recEnd + BB; T.total = T.outro + 4.4;
+  if (L.demo === 'launch4') webShape();
   const at = (k, d) => T.rec0 + (m[k] ?? d);
   const plan = SCENES(at, rec);
   for (let i = 0; i < plan.length; i++) { const c = plan[i]; if (i) c.from = Math.max(c.from, plan[i - 1].from + 2.1); }
@@ -363,7 +408,7 @@ window.init = async (log) => {
   // the buyback: fees stream from the phone up into the SCHIZODIO coin
   const feeTok = ['strk', 'eth', 'usdc', 'strk', 'brother', 'wbtc', 'strk', 'lords', 'slay', 'eth'];
   const feeTex = feeTok.map((n) => discTexture(A.tok[n], '#7dffc0'));
-  for (let i = 0; i < 0; i++) {
+  for (let i = 0; i < (T.bb < 1e8 ? 16 : 0); i++) {
     const trail = [];
     for (let j = 0; j < 6; j++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: feeTex[i % feeTex.length], transparent: true, depthWrite: false, opacity: j ? 0.3 / j : 1, blending: j ? THREE.AdditiveBlending : THREE.NormalBlending })); s.visible = false; scene.add(s); trail.push(s); }
     stream.push({ trail, t0: 1.2 + i * 0.1 + hash(i) * 0.08, dur: 0.85 + hash(i + 3) * 0.3, ox: (hash(i + 7) - 0.5) * 0.6, lift: (hash(i + 2) - 0.5) * 1.4 });
@@ -583,9 +628,9 @@ window.draw = async (i) => {
   // far enough back that the phone's bottom always clears the frame's edge
   let dist = 5.15 - 0.12 * ss(T.rec0, T.rec0 + 6, t) + 0.05 * Math.sin(t * 0.21);
   if (t < T.rec0) dist = lerp(6.4, 5.15, ss(0, T.rec0, t));
-  let tx = 0, ty = 0.02, yaw = 0.05 * Math.sin(t * 0.17), pitch = 0.02;
+  let tx = 0, ty = 0.02, yaw = ORBIT ? 0.2 * Math.sin(t * 0.36 + 0.6) : 0.05 * Math.sin(t * 0.17), pitch = ORBIT ? 0.07 * Math.sin(t * 0.27) : 0.02;
   if (t >= T.bb) { const k = eInOut((t - T.bb) / 1.4); dist = lerp(dist, 5.6, k); ty = lerp(ty, 0.05, k); }
-  if (inOutro) { dist = 5.6 - 0.35 * ss(T.outro, T.total, t); ty = 0.05; yaw = 0.03 * Math.sin(t * 0.3); }
+  if (inOutro) { dist = 5.6 - 0.35 * ss(T.outro, T.total, t); ty = 0.05; yaw = 0.03 * Math.sin(t * 0.3); pitch = 0.02; }
   const sh = camShake * 0.04;
   camera.position.set(tx + dist * Math.sin(yaw) + noise(t * 9, 7) * sh + 0.02 * noise(t * 0.25, 11), ty + dist * Math.sin(pitch) + noise(t * 9, 8) * sh + 0.018 * noise(t * 0.3, 12), dist * Math.cos(yaw));
   camera.lookAt(tx, ty, 0);
@@ -594,10 +639,10 @@ window.draw = async (i) => {
   
   ca += ss(T.rise - 0.2, T.rise, t) * (1 - ss(T.rise, T.rise + 0.7, t)) * 0.025;
 
-  bgMat.uniforms.t.value = t; bgMat.uniforms.amt.value = ss(0, 0.6, t); bgMat.uniforms.gold.value = ss(T.bb + 0.2, T.bb + 1.6, t) * (1 - ss(T.outro, T.outro + 1.5, t)) * 0.6;
+  bgMat.uniforms.t.value = t; bgMat.uniforms.amt.value = ss(0, 0.6, t); bgMat.uniforms.gold.value = 0;
   const gp = new THREE.Vector3(inBB ? coinX : inOutro || t < T.rise ? 0 : px, inBB ? coinY : inOutro ? 0.62 : t < T.rise ? 0.28 : py + 0.3, -9).project(camera);
   bgMat.uniforms.glow.value.set(gp.x * 0.5 + 0.5, gp.y * 0.5 + 0.5); bgMat.uniforms.glowAmt.value = ss(0.2, 1.2, t);
-  pMat.uniforms.t.value = t; pMat.uniforms.flow.value = flowV; pMat.uniforms.amt.value = ss(0.1, 0.7, t);
+  pMat.uniforms.t.value = t; pMat.uniforms.flow.value = flowV; pMat.uniforms.amt.value = ss(0.1, 0.7, t) * (SPOT ? 0.25 : 1);
   bloom.strength = 0.55 + pulse(t, land, 3) * 0.4 + 0.1 * Math.min(hit, 2) + 0.35 * (t < T.rise + 1 ? ss(0.6, 1.2, t) : 0) + 0.3 * ss(T.outro + 0.8, T.outro + 1.8, t);
   fx.uniforms.ca.value = ca;
   renderer.setRenderTarget(bgRT); renderer.render(bgScene, bgCam); renderer.setRenderTarget(null);
@@ -614,10 +659,10 @@ window.draw = async (i) => {
       g.save(); g.globalAlpha = eOut(nk) * za; g.textAlign = 'center'; g.translate(W / 2, H * 0.67); g.scale(zs, zs);
       if (nk < 1 || za < 1) g.filter = `blur(${((1 - eOut(nk)) * 12 * U + (1 - za) * 20 * U).toFixed(1)}px)`;
       g.font = `900 ${92 * U}px ${DISPLAY}`; g.letterSpacing = `${(6 + 36 * (1 - eOut(nk))) * U}px`;
-      g.shadowColor = 'rgba(47,210,122,.6)'; g.shadowBlur = 44 * U; g.fillStyle = '#fff'; g.fillText('MELTING FACE', 0, 0);
+      g.shadowColor = 'rgba(47,210,122,.6)'; g.shadowBlur = 44 * U; g.fillStyle = '#fff'; g.fillText(SPIDER() ? 'SPIDERWEBS' : 'MELTING FACE', 0, 0);
       const kk = eOut((t - 0.8) / 0.5);
       g.globalAlpha = kk * za; g.font = `700 ${25 * U}px ${DISPLAY}`; g.letterSpacing = `${(14 + 16 * (1 - kk)) * U}px`; g.fillStyle = MINT; g.shadowBlur = 20 * U;
-      g.fillText('THE NFT MARKETPLACE ON STARKNET', 0, 78 * U);
+      g.fillText(SPIDER() ? 'MAP ANY COIN ON STARKNET' : 'THE NFT MARKETPLACE ON STARKNET', 0, 78 * U);
       g.restore();
     }
     flare(lerp(-W * 0.3, W / 2, eOut((t - 0.4) / 0.7)), H * 0.42, ss(0.4, 0.8, t) * (1 - ss(1.2, 1.8, t)) * 0.9, '120,255,190', 1.3);
@@ -671,12 +716,12 @@ window.draw = async (i) => {
     g.save(); g.textAlign = 'center';
     g.globalAlpha = nk; if (nk < 1) g.filter = `blur(${((1 - nk) * 12 * U).toFixed(1)}px)`;
     g.font = `900 ${96 * U}px ${DISPLAY}`; g.letterSpacing = `${(6 + 30 * (1 - nk)) * U}px`; g.fillStyle = '#fff'; g.shadowColor = 'rgba(47,210,122,.6)'; g.shadowBlur = 44 * U;
-    g.fillText('MELTING FACE', W / 2, H * 0.6);
+    g.fillText(SPIDER() ? 'SPIDERWEBS' : 'MELTING FACE', W / 2, H * 0.6);
     g.filter = 'none'; g.globalAlpha = lk; g.font = `500 ${40 * U}px ${UI}`; g.letterSpacing = '0px'; g.fillStyle = 'rgba(230,245,236,.9)'; g.shadowBlur = 0;
-    g.fillText('Taste the culture.', W / 2, H * 0.6 + 82 * U + (1 - lk) * 14 * U);
+    g.fillText(SPIDER() ? 'See where every coin goes.' : 'Taste the culture.', W / 2, H * 0.6 + 82 * U + (1 - lk) * 14 * U);
     // the address in a glowing pill with a light running round its edge
     g.globalAlpha = uk; g.font = `700 ${42 * U}px ${DISPLAY}`;
-    const label = 'schizod.io/market', tw = g.measureText(label).width + 100 * U, bh = 100 * U, bx = W / 2 - tw / 2, by = H * 0.74 + (1 - uk) * 30 * U;
+    const label = SPIDER() ? 'schizod.io/spiderwebs' : 'schizod.io/market', tw = g.measureText(label).width + 100 * U, bh = 100 * U, bx = W / 2 - tw / 2, by = H * 0.74 + (1 - uk) * 30 * U;
     g.fillStyle = 'rgba(8,20,14,.8)'; g.beginPath(); g.roundRect(bx, by, tw, bh, bh / 2); g.fill();
     const rg = g.createConicGradient(t * 2.4, W / 2, by + bh / 2); rg.addColorStop(0, GREEN); rg.addColorStop(0.5, '#ffffff'); rg.addColorStop(1, GREEN);
     g.strokeStyle = rg; g.lineWidth = 4 * U; g.shadowColor = GREEN; g.shadowBlur = 30 * U; g.stroke();

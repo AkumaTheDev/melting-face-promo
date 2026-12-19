@@ -31,7 +31,7 @@ page.on('pageerror', (e) => console.log('page error:', e.message));
 // launch.html: the upright MELTING FACE launch advert (DEMO=launch); render.html: the older wide ones.
 // Each launch tour has its own style: launch = cinematic 3D phone, launch2 = kinetic full-screen,
 // launch3 = editorial (light, flat, clean).
-const PAGE = { launch: 'launch.html', launch2: 'launch-kinetic.html', launch3: 'launch-editorial.html' }[log.demo] || 'render.html';
+const PAGE = { launch: 'launch.html', launch2: 'launch-kinetic.html', launch3: 'launch-editorial.html', launch4: 'launch.html', launch5: 'launch.html' }[log.demo] || 'render.html';
 await page.goto(`http://127.0.0.1:8765/${PAGE}?theme=${process.env.THEME || 'purple'}`);
 await page.waitForFunction(() => window.ready, null, { timeout: 60000 });
 const { frames: n, total } = await page.evaluate((l) => window.init(l), log);
