@@ -140,7 +140,8 @@ async function offCamera(test, ms = 120000, arg, settle = 1200) {
     while (Date.now() < end && !(await page.evaluate(test, arg).catch(() => false))) await sleep(250);
     await sleep(settle);
     await page.clock.install(); clockOn = true;
-    await page.clock.pauseAt(Date.now() + 50);
+    // paused just ahead of the page's own time (its clock can run a little ahead of Node's)
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 500);
   } else {
     // Already frozen: step its clock along with real time (never jumped, so never into its past).
     let t = Date.now();
