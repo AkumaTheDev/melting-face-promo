@@ -380,25 +380,53 @@ window.events = () => {
 
 // ───────────────────────── the screen: status bar + the recorded frame ─────────────────────────
 const shot = new Image(); let shotSrc = '';
-// A fingertip over the glass where the recording's pointer is: skin, a nail, a soft shadow,
-// pressed flatter on a tap. Drawn into the screen so it tilts with the phone.
+// A fingertip over the glass where the recording's pointer is, made of particles: dense and bright
+// at the pad, thinning and fading out up the finger (no skin, no solid shape). Pressed on a tap:
+// the pad spreads a little, brightens, and a soft ring of light opens on the glass. Drawn into
+// the screen so it tilts with the phone.
+const TIP = (() => {
+  const w = 150, len = 430, pts = [];
+  const rnd = (n) => { const s = Math.sin(n * 91.345 + 7.13) * 43758.5453; return s - Math.floor(s); };
+  // inside a capsule: round end at the top (the tip), straight sides running down the finger
+  const inside = (x, y) => (y < 0 ? Math.hypot(x, y) <= w / 2 : Math.abs(x) <= w / 2);
+  for (let i = 0; pts.length < 1500 && i < 20000; i++) {
+    const edge = rnd(i * 3 + 0.5) < 0.38;
+    let x, y;
+    if (edge) { // the outline, so the shape reads as a fingertip
+      const k = rnd(i * 3 + 1.5) * (Math.PI * w / 2 + 2 * len);
+      const arc = Math.PI * w / 2;
+      if (k < arc) { const th = Math.PI + k / (w / 2); x = Math.cos(th) * w / 2; y = Math.sin(th) * w / 2; }
+      else { const side = k - arc < len ? -1 : 1; x = side * w / 2; y = (k - arc) % len; }
+      x += (rnd(i * 7.1) - 0.5) * 6; y += (rnd(i * 5.3) - 0.5) * 6;
+    } else { x = (rnd(i * 3 + 2.5) - 0.5) * w; y = -w / 2 + rnd(i * 3 + 3.5) * (len + w / 2); if (!inside(x, y)) continue; }
+    // fade up the finger: full at the pad, gone by the end
+    const fade = (1 - ss(-w * 0.2, len, y)) ** 1.6;
+    if (rnd(i * 11.7) > 0.25 + 0.75 * fade) continue; // fewer dots further up
+    pts.push([x, y, (edge ? 2.2 : 1.6) + rnd(i * 13.1) * 2.4, fade * (edge ? 1 : 0.7), rnd(i * 17.3)]);
+  }
+  return { w, pts };
+})();
 function finger(c) {
   if (!c || c[2] <= 0.01) return;
   const x = c[0] * 1170, y = STATUS + c[1] * (2532 - STATUS), press = clamp((1 - c[3]) / 0.26), a = c[2];
-  sg.save(); sg.globalAlpha = a; sg.translate(x, y); sg.rotate(-0.38);
-  const w = 168, len = 900;
-  // shadow on the glass, closer and darker when pressed
-  sg.save(); sg.translate(26 - press * 18, 34 - press * 22); sg.filter = `blur(${26 - press * 12}px)`; sg.fillStyle = `rgba(0,0,0,${0.35 + press * 0.2})`;
-  sg.beginPath(); sg.roundRect(-w / 2, -w * 0.45, w, len, w / 2); sg.fill(); sg.restore();
-  const sk = sg.createLinearGradient(-w / 2, 0, w / 2, 0); sk.addColorStop(0, '#b77a5f'); sk.addColorStop(0.35, '#e7b49a'); sk.addColorStop(0.7, '#f0c3aa'); sk.addColorStop(1, '#a86d54');
-  sg.fillStyle = sk; sg.beginPath(); sg.roundRect(-w / 2, -w * 0.45, w, len, w / 2); sg.fill();
-  // the pad flattening against the glass
-  sg.fillStyle = `rgba(255,220,205,${0.15 + press * 0.25})`; sg.beginPath(); sg.ellipse(0, -w * 0.12, w * 0.36, w * 0.3 * (1 + press * 0.2), 0, 0, Math.PI * 2); sg.fill();
-  // the nail
-  const nl = sg.createLinearGradient(0, -w * 0.32, 0, w * 0.5); nl.addColorStop(0, '#f7ddd2'); nl.addColorStop(1, '#e2a993');
-  sg.fillStyle = nl; sg.beginPath(); sg.roundRect(-w * 0.3, -w * 0.3, w * 0.6, w * 0.78, [w * 0.3, w * 0.3, w * 0.12, w * 0.12]); sg.fill();
-  sg.fillStyle = 'rgba(255,255,255,.45)'; sg.beginPath(); sg.ellipse(-w * 0.1, -w * 0.08, w * 0.06, w * 0.2, 0, 0, Math.PI * 2); sg.fill();
-  sg.strokeStyle = 'rgba(120,70,50,.35)'; sg.lineWidth = 3; sg.beginPath(); sg.moveTo(-w * 0.32, w * 0.62); sg.quadraticCurveTo(0, w * 0.7, w * 0.32, w * 0.62); sg.stroke();
+  const { w, pts } = TIP;
+  sg.save(); sg.translate(x, y);
+  // the ring of light where the pad meets the glass (taps only)
+  if (press > 0.02) {
+    const r = w * (0.35 + press * 0.5);
+    const g = sg.createRadialGradient(0, 0, r * 0.2, 0, 0, r);
+    g.addColorStop(0, `rgba(180,255,215,${0.22 * press * a})`); g.addColorStop(0.7, `rgba(80,240,160,${0.12 * press * a})`); g.addColorStop(1, 'rgba(80,240,160,0)');
+    sg.fillStyle = g; sg.beginPath(); sg.arc(0, 0, r, 0, Math.PI * 2); sg.fill();
+  }
+  sg.rotate(-0.38); sg.translate(0, w * 0.17); // the pad's centre sits on the pointer
+  sg.globalCompositeOperation = 'lighter';
+  const spread = 1 + press * 0.08;
+  for (const [px, py, r, f, sd] of pts) {
+    const al = a * f * (0.55 + 0.45 * press * (py < w * 0.2 ? 1 : 0.3));
+    if (al < 0.02) continue;
+    sg.fillStyle = sd < 0.5 ? `rgba(225,255,238,${al})` : `rgba(120,245,180,${al})`;
+    sg.beginPath(); sg.arc(px * spread, py, r, 0, Math.PI * 2); sg.fill();
+  }
   sg.restore();
 }
 let lastKey = '';
