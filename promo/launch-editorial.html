@@ -92,7 +92,10 @@ function headline(hd, t) {
   g.font = `700 ${24 * U}px ${D}`; g.letterSpacing = `${8 * U}px`; g.fillStyle = ACC;
   g.globalAlpha = eOut(k / 0.4) * (1 - outE); g.fillText(hd.kick, X, Y - 20 * U * outE);
   g.globalAlpha = 1 - outE;
+  // the title fits the frame: its widest line never runs past the right margin
   g.font = `900 ${104 * U}px ${D}`; g.letterSpacing = `${-3 * U}px`; g.fillStyle = INK;
+  const fit = Math.min(1, (W - 2 * X) / Math.max(...hd.title.split('\n').map((l) => g.measureText(l).width)));
+  g.font = `900 ${104 * U * fit}px ${D}`;
   hd.title.split('\n').forEach((line, i) => {
     const lk = eOut((k - 0.08 - i * 0.1) / 0.55), ly = Y + 120 * U + i * 118 * U;
     g.save(); g.beginPath(); g.rect(0, ly - 110 * U, W, 140 * U); g.clip();
@@ -108,21 +111,21 @@ function background(t) {
     for (let i = 0; i < 420; i++) {
       const z = 0.3 + hash(i * 3.1) * 0.7, x = hash(i * 7.7) * W, y = ((hash(i * 5.3) * H - t * 26 * U * z) % H + H) % H;
       const tw = 0.55 + 0.45 * Math.sin(t * (1.5 + hash(i) * 3) + i);
-      g.fillStyle = `rgba(${inkRgb},${(0.12 + 0.5 * z) * tw})`;
+      g.fillStyle = `rgba(${inkRgb},${(0.2 + 0.7 * z) * tw})`;
       g.beginPath(); g.arc(x, y, (0.8 + 2.2 * z * z) * U, 0, Math.PI * 2); g.fill();
     }
   } else if (BG === 'particles') { // glowing dust rising and swaying
     g.save(); g.globalCompositeOperation = THEME === THEMES.lime || THEME === THEMES.paper ? 'source-over' : 'lighter';
     for (let i = 0; i < 260; i++) {
       const sp = 30 + hash(i * 2.7) * 70, x = hash(i * 9.1) * W + Math.sin(t * 0.8 + i) * 30 * U, y = ((hash(i * 4.3) * H * 1.2 - t * sp * U) % (H * 1.2) + H * 1.2) % (H * 1.2) - H * 0.1;
-      const r = (2 + hash(i * 6.6) * 7) * U, a = 0.1 + hash(i * 8.8) * 0.3;
+      const r = (2 + hash(i * 6.6) * 7) * U, a = 0.18 + hash(i * 8.8) * 0.4;
       const gr = g.createRadialGradient(x, y, 0, x, y, r * 2.5); gr.addColorStop(0, `rgba(${inkRgb},${a})`); gr.addColorStop(1, `rgba(${inkRgb},0)`);
       g.fillStyle = gr; g.fillRect(x - r * 2.5, y - r * 2.5, r * 5, r * 5);
     }
     g.restore();
   } else if (BG === 'web') { // a spider web in the top corner, turning slowly, dew glinting on it
     const cx = W * 0.86, cy = H * 0.1, R = H * 0.75, n = 18, rot = t * 0.02;
-    g.save(); g.strokeStyle = `rgba(${inkRgb},.16)`; g.lineWidth = 1.6 * U;
+    g.save(); g.strokeStyle = `rgba(${inkRgb},.26)`; g.lineWidth = 1.8 * U;
     for (let i = 0; i < n; i++) { const a = rot + (i / n) * Math.PI * 2; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R); g.stroke(); }
     for (let ring = 1; ring <= 22; ring++) {
       const rr = (ring / 22) ** 1.15 * R;
