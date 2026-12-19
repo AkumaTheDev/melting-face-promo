@@ -87,6 +87,9 @@ await context.route('**/assets/*.js', async (route) => {
   await route.fulfill({ response: r, body });
 });
 
+// The site's "Get MELTING FACE on your phone" sheet is shown as a visitor who already tapped
+// "Not now" (it stays away a week), so it never covers the page being filmed.
+await context.addInitScript(() => { try { for (const k of ['mf-install-later-3', 'mm-install-later', 'vent-install-later']) localStorage.setItem(k, String(Date.now())); } catch { /* storage blocked */ } });
 const page = await context.newPage();
 const cdp = await context.newCDPSession(page);
 // Pin the screen to DSF device pixels a CSS pixel: the last runs came out at 390x790 (1x).

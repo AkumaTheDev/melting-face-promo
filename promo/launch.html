@@ -88,11 +88,11 @@ const bgMat = new THREE.ShaderMaterial({
       float f = fbm(p + 1.7 * q + t * .025);
       vec3 deep = mix(vec3(.0, .16, .09), vec3(.05, .08, .2), gold);
       vec3 hi = mix(vec3(.08, .7, .4), vec3(.2, .45, 1.), gold);
-      vec3 c = vec3(.006, .01, .012) + deep * smoothstep(.42, .95, f) * .42 + hi * smoothstep(.7, 1.08, f + q.x * .25) * .1;
+      vec3 c = vec3(.004, .006, .007) + deep * smoothstep(.45, .98, f) * .2 + hi * smoothstep(.72, 1.1, f + q.x * .25) * .04;
       float d = distance(vUv * vec2(.5625, 1.), glow * vec2(.5625, 1.));
-      c += mix(vec3(.12, .85, .5), vec3(.25, .55, 1.), gold) * exp(-d * d * 9.) * .38 * glowAmt;
+      c += mix(vec3(.12, .85, .5), vec3(.25, .55, 1.), gold) * exp(-d * d * 14.) * .13 * glowAmt;
       // a soft floor light under the phone
-      c += vec3(.05, .3, .18) * exp(-pow((vUv.y - .1) * 6., 2.)) * exp(-pow((vUv.x - .5) * 2.6, 2.)) * .5 * glowAmt;
+      c += vec3(.05, .3, .18) * exp(-pow((vUv.y - .1) * 6., 2.)) * exp(-pow((vUv.x - .5) * 2.6, 2.)) * .18 * glowAmt;
       gl_FragColor = vec4(c * amt, 1.); }`,
 });
 const bgScene = new THREE.Scene(), bgCam = new THREE.OrthographicCamera(-0.5, 0.5, 0.5, -0.5, 0, 1);
