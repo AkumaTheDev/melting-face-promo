@@ -48,7 +48,7 @@ const shot = new Image(); let shotSrc = '';
 async function frame(ri) { const src = `/src/${String(ri + 1).padStart(5, '0')}.jpg`; if (src !== shotSrc) { shot.src = src; await shot.decode(); shotSrc = src; } return shot; }
 
 // The flat phone: a black rounded body, the screen inset, a soft long shadow on the paper.
-const PH = { w: 640 * U, get h() { return this.w * 1580 / 780 + 0; } };
+const PH = { w: 590 * U, get h() { return this.w * 1580 / 780 + 0; } };
 function phone(cx, cy, scale, im, cur) {
   const sw = PH.w * scale, sh = sw * 1580 / 780, bz = 16 * U * scale, r = 70 * U * scale;
   const x = cx - sw / 2, y = cy - sh / 2;
@@ -127,9 +127,10 @@ window.draw = async (i) => {
     phone(W / 2, H * 0.66 + drift, 1 + bump * 0.015, im, L.cur?.[ri]);
     for (const hd of heads) headline(hd, t);
     // the counter, bottom left, and a hairline progress
-    const n = heads.filter((h) => t >= h.from).length;
+    // the counter counts collections only (not the login part)
+    const cols = heads.filter((h) => h.kick.startsWith('COLLECTION')), n = cols.filter((h) => t >= h.from).length;
     g.save(); g.font = `700 ${22 * U}px ${D}`; g.letterSpacing = `${4 * U}px`; g.fillStyle = SOFT; g.textAlign = 'left';
-    g.fillText(`${String(Math.max(1, n)).padStart(2, '0')} / ${String(heads.length).padStart(2, '0')}`, 90 * U, 140 * U);
+    if (n) g.fillText(`${String(n).padStart(2, '0')} / ${String(cols.length).padStart(2, '0')}`, 90 * U, 140 * U);
     g.fillStyle = 'rgba(14,15,14,.12)'; g.fillRect(90 * U, 160 * U, W - 180 * U, 2 * U);
     g.fillStyle = INK; g.fillRect(90 * U, 160 * U, (W - 180 * U) * clamp((t - T.rec0) / T.rec), 2 * U);
     g.restore();
