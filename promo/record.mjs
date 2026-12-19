@@ -102,13 +102,17 @@ const log = { demo: DEMO, size: [W, H], fps: FPS, taps: [], marks: {} };
 const mark = (name) => { log.marks[name] = frame / FPS; };
 let frame = 0, last = Date.now(), rate = 1;
 const cur = { x: W / 2, y: H * 0.7, shown: 0, scale: 1 };
-const paintCursor = () => page.evaluate((c) => { const e = document.getElementById('promo-cursor'); if (e) { e.style.opacity = String(c.shown); e.style.transform = `translate(${c.x}px,${c.y}px) scale(${c.scale})`; } }, cur);
+// The launch adverts draw their own pointer (a fingertip, a hand, a cursor), so their frames are
+// recorded clean and the pointer's path is logged per frame instead.
+const OWN_POINTER = /^launch/.test(process.env.DEMO || '');
+const paintCursor = () => page.evaluate((c) => { const e = document.getElementById('promo-cursor'); if (e) { e.style.opacity = String(c.own ? 0 : c.shown); e.style.transform = `translate(${c.x}px,${c.y}px) scale(${c.scale})`; } }, { ...cur, own: OWN_POINTER });
 
 // One frame: the clock 1/60 s on, CSS animations at the matching speed, a screenshot.
 let slow = 0, dsfNow = DSF;
 const BUDGET = Number(process.env.BUDGET_MIN || 70) * 60000;
 async function shoot() {
   await paintCursor();
+  if (OWN_POINTER) (log.cur ||= []).push([+(cur.x / W).toFixed(4), +(cur.y / H).toFixed(4), +cur.shown.toFixed(2), +cur.scale.toFixed(2)]);
   await page.clock.runFor(STEP);
   // Straight from DevTools: Playwright's screenshot waits for the page's next animation frame,
   // which never comes while its clock is frozen.
@@ -497,38 +501,50 @@ async function openMarket(slug = 'schizodio') {
 const toView = (v) => page.evaluate((v) => document.querySelector(`button.view[data-view="${v}"]`)?.scrollIntoView({ block: 'center' }), v);
 const closeSheet = () => page.evaluate(() => { const b = document.getElementById('sheetBack'); if (b && !b.hidden) b.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
 
-// 1 (launch): the tour. The Schizodio board, the listings scrolled (lots for sale), the activity
-// feed scrolled (past sales), then one of the sold NFTs opened with its price and offers.
+// A sideways swipe on an open NFT: the site moves to the next one (a quick drag, under 0.9 s).
+async function swipeCard(dir = 1) {
+  await drag(W * (dir > 0 ? 0.78 : 0.22), H * 0.4, W * (dir > 0 ? 0.2 : 0.8), H * 0.42, 0.42);
+  await hold(0.05);
+  await ready();
+}
+
+// 1 (launch): the tour. The board, the listings scrolled, an NFT opened and swiped through, the
+// Buy sheet with its token picker open (offers in any token).
 async function launch() {
   await openMarket();
   mark('board');
-  await hold(1.0);
-  await scroll(W * 0.5, H * 0.7, 520, 1.0);
+  await hold(0.9);
   mark('listed');
   await toView('listed');
   await tryTap('button.view[data-view="listed"]');
   await ready('#grid .nft .pr:not(.none)');
-  await hold(0.3);
-  await scroll(W * 0.5, H * 0.7, 900, 1.4);
+  await hold(0.2);
+  await scroll(W * 0.5, H * 0.7, 900, 1.1);
+  await ready('#grid .nft .pr:not(.none)');
+  await scroll(W * 0.5, H * 0.7, 900, 1.0);
   await ready('#grid .nft .pr:not(.none)');
   await hold(0.2);
-  await scroll(W * 0.5, H * 0.7, 900, 1.2);
-  await ready('#grid .nft .pr:not(.none)');
-  await hold(0.3);
-  mark('activity');
-  await toView('activity');
-  await tryTap('button.view[data-view="activity"]');
-  await ready('.act-row');
-  await hold(0.5);
-  await scroll(W * 0.5, H * 0.7, 700, 1.4);
-  await ready('.act-row');
-  await hold(0.4);
   mark('item');
-  if (await tryTap('.act-row[role="button"] >> nth=1')) { await ready(); await hold(1.6); } else await hold(1.0);
+  await tap('#grid button.nft >> nth=0');
+  await hold(0.05);
+  await ready();
+  await hold(0.5);
+  mark('swipe');
+  await swipeCard(1); await hold(0.45);
+  await swipeCard(1); await hold(0.45);
+  await closeSheet();
+  await hold(0.2);
+  mark('buy');
+  await tap('#buyBtn');
+  await hold(0.05);
+  await ready();
+  await hold(0.6);
+  mark('tokens');
+  if (await tryTap('.trade .coin-box')) await hold(1.3); else await hold(0.8);
 }
 
-// 2 (launch2): sales first. Straight into the activity feed (past sales, scrolled), one sale
-// opened, then the listings scrolled fast.
+// 2 (launch2): the activity feed. Sales, listings and offers filtered in turn, everything, then
+// one NFT opened from it and swiped to the next.
 async function launch2() {
   await openMarket();
   await page.evaluate(() => document.querySelector('button.view[data-view="activity"]')?.click());
@@ -536,49 +552,45 @@ async function launch2() {
   await page.evaluate(() => { document.querySelector('button.view[data-view="activity"]')?.scrollIntoView({ block: 'start' }); });
   await ready('.act-row');
   mark('activity');
-  await hold(0.8);
-  await scroll(W * 0.5, H * 0.7, 520, 1.2);
-  await ready('.act-row');
-  await hold(0.2);
-  await scroll(W * 0.5, H * 0.7, 520, 1.1);
-  await ready('.act-row');
-  await hold(0.3);
+  await hold(0.7);
+  for (const [label, m, dy] of [['Sales', 'sales', 0], ['Listings', 'listings', 520], ['Offers', 'offers', 0], ['All', 'all', 620]]) {
+    if (dy === 0) await page.evaluate(() => document.querySelector('.act-filters')?.scrollIntoView({ block: 'center' }));
+    else await page.evaluate(() => document.querySelector('.act-filters')?.scrollIntoView({ block: 'start' }));
+    mark(m);
+    await tryTap(`.act-filters button.pill:has-text("${label}")`);
+    await ready('.act-row, .act-list .note');
+    await hold(0.6);
+    if (dy) { await scroll(W * 0.5, H * 0.7, dy, 1.0); await ready('.act-row'); await hold(0.2); }
+  }
   mark('item');
-  if (await tryTap('.act-row[role="button"] >> nth=2')) { await ready(); await hold(1.5); } else await hold(0.8);
-  await closeSheet();
-  await hold(0.2);
-  mark('listed');
-  await toView('listed');
-  await tryTap('button.view[data-view="listed"]');
-  await ready('#grid .nft .pr:not(.none)');
-  await hold(0.3);
-  await scroll(W * 0.5, H * 0.7, 1000, 1.3);
-  await ready('#grid .nft .pr:not(.none)');
-  await hold(0.2);
-  await scroll(W * 0.5, H * 0.7, 1000, 1.2);
-  await ready('#grid .nft .pr:not(.none)');
-  await hold(0.5);
+  if (await tryTap('.act-row[role="button"] >> nth=1')) { await ready(); await hold(0.5); await swipeCard(1); await hold(0.6); } else await hold(0.8);
 }
 
-// 3 (launch3): the collections. Schizodio, then four more Starknet collections from the strip,
-// each one's board shown with a short scroll.
+// 3 (launch3): every way in, every collection. The Login sheet's options shown (nothing signed
+// in), then Schizodio and four more Starknet collections from the strip.
 async function launch3() {
   await openMarket();
+  mark('login');
+  await hold(0.5);
+  await tap('#wallet');
+  await hold(0.05);
+  await ready();
+  await hold(1.4);
+  await closeSheet();
+  await hold(0.25);
   mark('c0');
-  await hold(1.0);
-  await scroll(W * 0.5, H * 0.7, 420, 0.9);
+  await scroll(W * 0.5, H * 0.7, 420, 0.8);
   await hold(0.2);
   const next = [['Bloberts', 'c1'], ['Bald Kings', 'c2'], ['Shielded Cat', 'c3'], ['Ducks Frens', 'c4']];
   for (const [name, m] of next) {
-    await scroll(W * 0.5, H * 0.6, -420, 0.5);
-    const chip = `#colls button.coll:has-text("${name}")`;
+    await scroll(W * 0.5, H * 0.6, -420, 0.45);
     await page.evaluate((q) => { const el = [...document.querySelectorAll('#colls button.coll')].find((b) => b.textContent.includes(q)); el?.scrollIntoView({ inline: 'center', block: 'nearest' }); }, name);
-    if (!(await tryTap(chip))) { console.log('record: no chip', name); continue; }
+    if (!(await tryTap(`#colls button.coll:has-text("${name}")`))) { console.log('record: no chip', name); continue; }
     mark(m);
     await ready('#grid .nft');
-    await hold(0.8);
-    await scroll(W * 0.5, H * 0.7, 420, 0.8);
-    await hold(0.2);
+    await hold(0.7);
+    await scroll(W * 0.5, H * 0.7, 420, 0.75);
+    await hold(0.15);
   }
 }
 

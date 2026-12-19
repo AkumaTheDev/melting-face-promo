@@ -1,0 +1,183 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}</style>
+</head>
+<body>
+<script type="module">
+// MELTING FACE launch advert, style 2: KINETIC. No phone, no 3D: the live recording (record.mjs
+// DEMO=launch2: the activity feed, a sale opened, the listings) fills the frame, cut hard to the
+// beat, with punch-in zooms on every tap, glitch cuts and big slammed words on colour blocks.
+// 2D canvas only. Same interface as launch.html: init(log), draw(i) → JPEG data URL, events().
+const W = innerWidth, H = innerHeight, U = W / 1080;
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const lerp = (a, b, k) => a + (b - a) * k;
+const ss = (a, b, x) => { const k = clamp((x - a) / (b - a)); return k * k * (3 - 2 * k); };
+const eOut = (k) => 1 - (1 - clamp(k)) ** 3;
+const eExpo = (k) => (k >= 1 ? 1 : 1 - 2 ** (-10 * clamp(k)));
+const eInOut = (k) => { k = clamp(k); return k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2; };
+const hash = (n) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+const pulse = (t, at, d = 6) => (t < at ? 0 : Math.exp(-(t - at) * d));
+const img = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error(src)); i.src = src; });
+const mkCanvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+const out = mkCanvas(W, H); document.body.append(out);
+const g = out.getContext('2d'); g.imageSmoothingQuality = 'high';
+const D = "'Unbounded', system-ui, sans-serif";
+const GREEN = '#2fd27a', INK = '#050806';
+
+let L, T = {}, A = {}, cuts = [], slams = [];
+window.init = async (log) => {
+  L = log;
+  for (const w of ['700', '900']) { const f = new FontFace('Unbounded', `url(/assets/unbounded-${w}.woff2)`, { weight: w }); await f.load(); document.fonts.add(f); }
+  A.melt = await img('/assets/melt-logo.webp');
+  const FPS = log.fps, rec = log.frames / FPS, m = log.marks || {};
+  T.fps = FPS; T.rec0 = 1.5; T.rec = Math.min(rec, 19.7 - 1.5 - 3.2); T.outro = T.rec0 + T.rec; T.total = T.outro + 3.2;
+  const at = (k, d) => T.rec0 + (m[k] ?? d);
+  cuts = [at('activity', 0), at('item', 4.6), at('listed', 7)].filter((c) => c < T.outro - 0.5);
+  // words slammed over the video: [time, lines, sub]
+  slams = [
+    [at('activity', 0) + 0.25, ['EVERY', 'SALE.'], 'Live from Starknet'],
+    [at('item', 4.6) + 0.15, ['OWN', 'ONE.'], 'Buy now or make an offer'],
+    [at('listed', 7) + 0.2, ['FOR', 'SALE.'], 'Listings, updated live'],
+  ].filter((s) => s[0] < T.outro - 0.8);
+  return { total: T.total, frames: Math.round(T.total * FPS) };
+};
+window.events = () => {
+  const tr = (p) => T.rec0 + p.t;
+  return { style: 'kinetic', total: T.total, rise: T.rec0 - 0.4, land: T.rec0, bb: null, outro: T.outro, google: null, account: null,
+    scenes: cuts, slams: slams.map((s) => s[0]), taps: L.taps.filter((p) => !p.swipe).map(tr), swipes: L.taps.filter((p) => p.swipe).map(tr), coinHits: [] };
+};
+
+const shot = new Image(); let shotSrc = '';
+async function frame(ri) { const src = `/src/${String(ri + 1).padStart(5, '0')}.jpg`; if (src !== shotSrc) { shot.src = src; await shot.decode(); shotSrc = src; } return shot; }
+
+// The recording, filling the frame: fit to width (the site's header at the top), then zoomed in
+// on each tap (a punch-in that eases back), drifting slowly, with a jolt at every cut.
+function drawVideo(t, im) {
+  const tr = t - T.rec0;
+  let z = 1.0 + 0.035 * ((tr % 4) / 4), cx = 0.5, cy = 0.42;
+  for (const p of L.taps) {
+    if (p.swipe) continue;
+    const k = tr - p.t + 0.25; if (k < 0 || k > 1.3) continue;
+    const e = k < 0.3 ? eOut(k / 0.3) : 1 - eInOut((k - 0.3) / 1.0);
+    z += 0.22 * e; cx = lerp(cx, p.x, e * 0.8); cy = lerp(cy, p.y, e * 0.8);
+  }
+  for (const c of cuts) z += 0.12 * pulse(t, c, 7);
+  const base = W / im.width, s = base * z, dw = im.width * s, dh = im.height * s;
+  let x = W / 2 - cx * dw + (cx - 0.5) * W * 0.0, y = H * 0.48 - cy * dh;
+  x = Math.min(0, Math.max(W - dw, x)); y = Math.min(0, Math.max(H - dh, y));
+  g.drawImage(im, x, y, dw, dh);
+  return { x, y, dw, dh };
+}
+// A glitch for a few frames after each cut: slices shifted, colour channels split.
+function glitch(t) {
+  let a = 0; for (const c of [...cuts, T.outro]) a = Math.max(a, t >= c && t < c + 0.12 ? 1 - (t - c) / 0.12 : 0);
+  if (a <= 0) return;
+  const snap = g.getImageData(0, 0, W, H);
+  const tmp = mkCanvas(W, H); tmp.getContext('2d').putImageData(snap, 0, 0);
+  const n = 9, seed = Math.floor(t * 60);
+  for (let i = 0; i < n; i++) {
+    const y = hash(seed * 13 + i) * H, h = (8 + hash(seed + i * 7) * 70) * U, dx = (hash(seed * 3 + i) - 0.5) * 120 * U * a;
+    g.drawImage(tmp, 0, y, W, h, dx, y, W, h);
+  }
+  g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.35 * a;
+  g.drawImage(tmp, 14 * U * a, 0); g.restore();
+}
+// A slammed word block: two lines of heavy type on a green slab, tilted, scaled down onto the
+// frame with a shake, then wiped away.
+function slam(t, at, lines, sub) {
+  const k = t - at, life = 2.0; if (k < 0 || k > life) return;
+  const inK = eExpo(k / 0.18), outK = ss(life - 0.25, life, k);
+  const sc = lerp(1.9, 1, inK), shake = pulse(t, at + 0.18, 9) * 10 * U;
+  g.save();
+  g.translate(W / 2 + (hash(Math.floor(t * 60)) - 0.5) * shake, H * 0.7 + (hash(Math.floor(t * 60) + 9) - 0.5) * shake);
+  g.rotate(-0.05); g.scale(sc, sc);
+  g.globalAlpha = clamp(k / 0.06) * (1 - outK);
+  g.font = `900 ${150 * U}px ${D}`; g.letterSpacing = `${-4 * U}px`; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+  const w = Math.max(...lines.map((l) => g.measureText(l).width)) + 80 * U, lh = 150 * U, hgt = lh * lines.length + 50 * U;
+  // slab, wiped in from the left
+  const wipe = eOut(k / 0.22), wipeOut = outK;
+  g.save(); g.beginPath(); g.rect(-w / 2 + w * wipeOut, -hgt / 2, w * wipe - w * wipeOut, hgt); g.clip();
+  g.fillStyle = GREEN; g.fillRect(-w / 2, -hgt / 2, w, hgt);
+  g.fillStyle = INK; lines.forEach((l, i) => g.fillText(l, 0, -hgt / 2 + 25 * U + lh * (i + 0.84)));
+  g.restore();
+  // sub line in white under the slab
+  g.font = `700 ${34 * U}px ${D}`; g.letterSpacing = `${6 * U}px`; g.fillStyle = '#fff';
+  g.globalAlpha *= eOut((k - 0.2) / 0.3);
+  g.shadowColor = 'rgba(0,0,0,.8)'; g.shadowBlur = 20 * U;
+  g.fillText(sub.toUpperCase(), 0, hgt / 2 + 70 * U);
+  g.restore();
+}
+const grains = [0, 1, 2].map((s) => { const c = mkCanvas(256, 256), x = c.getContext('2d'), d = x.createImageData(256, 256); for (let i = 0; i < d.data.length; i += 4) { const v = hash(i * 0.017 + s * 77) * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 255; } x.putImageData(d, 0, 0); return c; });
+
+window.draw = async (i) => {
+  const t = i / T.fps;
+  g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.filter = 'none';
+  g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+
+  if (t < T.rec0) {
+    // INTRO: the name hammered in letter by letter on black, the logo slammed behind it
+    const word = ['MELTING', 'FACE'];
+    g.save(); g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+    const lk = eExpo((t - 0.05) / 0.35);
+    g.globalAlpha = 0.16 * lk; const ls = lerp(2.2, 1.0, lk) * 760 * U;
+    g.drawImage(A.melt, W / 2 - ls / 2, H * 0.45 - ls / 2, ls, ls); g.globalAlpha = 1;
+    g.font = `900 ${190 * U}px ${D}`; g.letterSpacing = `${-6 * U}px`;
+    word.forEach((wd, li) => {
+      const total = g.measureText(wd).width; let x = W / 2 - total / 2;
+      [...wd].forEach((ch, ci) => {
+        const at = 0.12 + (li * 7 + ci) * 0.055, k = (t - at) / 0.12;
+        const cw = g.measureText(ch).width;
+        if (k > 0) { g.save(); g.textAlign = 'left'; g.globalAlpha = clamp(k * 2); const sc = lerp(1.8, 1, eExpo(k));
+          g.translate(x + cw / 2, H * 0.45 + (li ? 190 : 0) * U); g.scale(sc, sc);
+          g.fillStyle = li ? GREEN : '#fff'; g.fillText(ch, -cw / 2, 0); g.restore(); }
+        x += cw - 6 * U;
+      });
+    });
+    g.font = `700 ${34 * U}px ${D}`; g.letterSpacing = `${14 * U}px`; g.fillStyle = 'rgba(255,255,255,.85)';
+    g.globalAlpha = eOut((t - 0.95) / 0.3); g.fillText('THE NFT MARKET ON STARKNET', W / 2 + 7 * U, H * 0.45 + 300 * U);
+    g.restore();
+  } else if (t < T.outro) {
+    const ri = Math.max(0, Math.min(L.frames - 1, Math.floor((t - T.rec0) * T.fps)));
+    const im = await frame(ri);
+    drawVideo(t, im);
+    // dark bottom gradient for the words, and the tap rings
+    const gr = g.createLinearGradient(0, H * 0.45, 0, H); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,.72)');
+    g.fillStyle = gr; g.fillRect(0, H * 0.45, W, H * 0.55);
+    for (const [at, lines, sub] of slams) slam(t, at, lines, sub);
+    // a thin progress line along the top, like a story
+    g.fillStyle = 'rgba(255,255,255,.25)'; g.fillRect(40 * U, 36 * U, W - 80 * U, 6 * U);
+    g.fillStyle = '#fff'; g.fillRect(40 * U, 36 * U, (W - 80 * U) * clamp((t - T.rec0) / T.rec), 6 * U);
+    glitch(t);
+    // white flash on each cut
+    const fl = Math.max(...cuts.map((c) => (t >= c && t < c + 0.07 ? 1 - (t - c) / 0.07 : 0)), 0);
+    if (fl > 0) { g.fillStyle = `rgba(255,255,255,${0.5 * fl})`; g.fillRect(0, 0, W, H); }
+  } else {
+    // OUTRO: green screen, the logo slammed in black, the name, the address
+    const k = t - T.outro;
+    g.fillStyle = GREEN; g.fillRect(0, 0, W, H);
+    const lk = eExpo(k / 0.25), ls = lerp(2.4, 1, lk) * 420 * U;
+    g.save(); g.globalAlpha = clamp(k / 0.08);
+    const lc = mkCanvas(Math.round(ls), Math.round(ls)), lx = lc.getContext('2d'); lx.drawImage(A.melt, 0, 0, lc.width, lc.height); lx.globalCompositeOperation = 'source-in'; lx.fillStyle = INK; lx.fillRect(0, 0, lc.width, lc.height);
+    g.drawImage(lc, W / 2 - ls / 2, H * 0.36 - ls / 2, ls, ls); g.restore();
+    g.save(); g.textAlign = 'center'; g.fillStyle = INK;
+    g.font = `900 ${128 * U}px ${D}`; g.letterSpacing = `${-3 * U}px`;
+    g.globalAlpha = eOut((k - 0.3) / 0.25); g.fillText('MELTING FACE', W / 2, H * 0.36 + 360 * U + (1 - eOut((k - 0.3) / 0.25)) * 40 * U);
+    g.font = `700 ${46 * U}px ${D}`; g.letterSpacing = `${2 * U}px`;
+    const uk = eOut((k - 0.7) / 0.3); g.globalAlpha = uk;
+    const label = 'schizod.io/market', tw = g.measureText(label).width + 90 * U, bh = 104 * U, by = H * 0.36 + 470 * U;
+    g.fillStyle = INK; g.beginPath(); g.roundRect(W / 2 - tw / 2, by, tw, bh, bh / 2); g.fill();
+    g.fillStyle = GREEN; g.textBaseline = 'middle'; g.fillText(label, W / 2, by + bh / 2 + 2 * U);
+    g.restore();
+    glitch(t);
+  }
+  // grain, and the fade out
+  g.save(); g.globalCompositeOperation = 'overlay'; g.globalAlpha = 0.05; g.fillStyle = g.createPattern(grains[i % 3], 'repeat'); g.fillRect(0, 0, W, H); g.restore();
+  const fade = ss(T.total - 0.35, T.total, t); if (fade > 0) { g.fillStyle = `rgba(0,0,0,${fade})`; g.fillRect(0, 0, W, H); }
+  return out.toDataURL('image/jpeg', 0.95);
+};
+window.ready = true;
+</script>
+</body>
+</html>
