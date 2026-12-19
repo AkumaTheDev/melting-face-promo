@@ -24,7 +24,10 @@ const W = 390, H = 790, DSF = Number(process.env.DSF || 2), FPS = 60, STEP = 100
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const T0 = Date.now(), MAX = Number(process.env.MAX_FRAMES || 1e9);
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-const context = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: DSF, isMobile: true, hasTouch: true });
+// launch3 films the Login sheet as a phone sees it (the site lists the phone wallets: Braavos, Xverse,
+// OKX, Keplr), so it goes in with a phone's user agent; the other tours stay as they were.
+const PHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
+const context = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: DSF, isMobile: true, hasTouch: true, ...(process.env.DEMO === 'launch3' ? { userAgent: PHONE_UA } : {}) });
 
 // Neat 1: no scroll bars; a soft cursor (moved per frame from here, so it is as smooth as the rest).
 await context.addInitScript(() => {
@@ -592,7 +595,7 @@ async function launch3() {
   await tap('#wallet');
   await hold(0.05);
   await ready();
-  await hold(1.4);
+  await hold(1.7); // long enough to read every option
   await closeSheet();
   await hold(0.25);
   mark('c0');

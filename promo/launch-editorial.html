@@ -29,7 +29,8 @@ const THEMES = {
   black: { PAPER: '#050806', INK: '#2fd27a', SOFT: '#5f8f73', ACC: '#2fd27a', GLOW: '47,210,122', GLOWA: 0.1, SHADOW: 'rgba(0,0,0,.6)', EDGE: 'rgba(47,210,122,.35)', GRAIN: 'screen' },
   lime: { PAPER: '#2fd27a', INK: '#050806', SOFT: '#0d4a2a', ACC: '#050806', GLOW: '190,255,215', GLOWA: 0.45, SHADOW: 'rgba(0,40,18,.35)', EDGE: 'rgba(255,255,255,.12)', GRAIN: 'multiply' },
 };
-const themeName = new URLSearchParams(location.search).get('theme');
+// ?theme=black-stars: a colour theme, then optionally a moving background (stars, particles, web).
+const [themeName, BG = ''] = (new URLSearchParams(location.search).get('theme') || '').split('-');
 const THEME = THEMES[themeName === 'green' ? 'paper' : themeName] || THEMES.paper; // 'green' was the first runs' name for paper
 const { PAPER, INK, SOFT, ACC } = THEME;
 
@@ -41,7 +42,7 @@ window.init = async (log) => {
   const FPS = log.fps, rec = log.frames / FPS, m = log.marks || {};
   T.fps = FPS; T.rec0 = 1.7; T.rec = Math.min(rec, 19.7 - 1.7 - 3.4); T.outro = T.rec0 + T.rec; T.total = T.outro + 3.4;
   // one headline per part: [mark, kicker, title]
-  const plan = [['login', 'SIGN IN', 'Your wallet.\nOr Google.'], ['c0', '', 'Schizodio'], ['c1', '', 'Bloberts'], ['c2', '', 'Bald Kings'], ['c3', '', 'Shielded Cat'], ['c4', '', 'Ducks Frens']];
+  const plan = [['login', 'SIGN IN', 'Supports all\nStarknet wallets.'], ['c0', 'COLLECTION', 'Schizodio'], ['c1', 'COLLECTION', 'Bloberts'], ['c2', 'COLLECTION', 'Bald Kings'], ['c3', 'COLLECTION', 'Shielded Cat'], ['c4', 'COLLECTION', 'Ducks Frens']];
   heads = plan.filter(([k]) => m[k] != null).map(([k, kick, title]) => ({ from: T.rec0 + m[k] + 0.1, kick, title })).filter((h) => h.from < T.outro - 0.6);
   heads.forEach((h, i) => { h.to = i + 1 < heads.length ? heads[i + 1].from : T.outro; });
   return { total: T.total, frames: Math.round(T.total * FPS) };
@@ -100,6 +101,42 @@ function headline(hd, t) {
   });
   g.restore();
 }
+// Moving backgrounds, drawn in the theme's type colour, faint, under everything.
+const inkRgb = (() => { const x = parseInt(THEME.INK.slice(1), 16); return `${x >> 16},${(x >> 8) & 255},${x & 255}`; })();
+function background(t) {
+  if (BG === 'stars') { // a deep starfield drifting slowly up, twinkling
+    for (let i = 0; i < 420; i++) {
+      const z = 0.3 + hash(i * 3.1) * 0.7, x = hash(i * 7.7) * W, y = ((hash(i * 5.3) * H - t * 26 * U * z) % H + H) % H;
+      const tw = 0.55 + 0.45 * Math.sin(t * (1.5 + hash(i) * 3) + i);
+      g.fillStyle = `rgba(${inkRgb},${(0.12 + 0.5 * z) * tw})`;
+      g.beginPath(); g.arc(x, y, (0.8 + 2.2 * z * z) * U, 0, Math.PI * 2); g.fill();
+    }
+  } else if (BG === 'particles') { // glowing dust rising and swaying
+    g.save(); g.globalCompositeOperation = THEME === THEMES.lime || THEME === THEMES.paper ? 'source-over' : 'lighter';
+    for (let i = 0; i < 260; i++) {
+      const sp = 30 + hash(i * 2.7) * 70, x = hash(i * 9.1) * W + Math.sin(t * 0.8 + i) * 30 * U, y = ((hash(i * 4.3) * H * 1.2 - t * sp * U) % (H * 1.2) + H * 1.2) % (H * 1.2) - H * 0.1;
+      const r = (2 + hash(i * 6.6) * 7) * U, a = 0.1 + hash(i * 8.8) * 0.3;
+      const gr = g.createRadialGradient(x, y, 0, x, y, r * 2.5); gr.addColorStop(0, `rgba(${inkRgb},${a})`); gr.addColorStop(1, `rgba(${inkRgb},0)`);
+      g.fillStyle = gr; g.fillRect(x - r * 2.5, y - r * 2.5, r * 5, r * 5);
+    }
+    g.restore();
+  } else if (BG === 'web') { // a spider web in the top corner, turning slowly, dew glinting on it
+    const cx = W * 0.86, cy = H * 0.1, R = H * 0.75, n = 18, rot = t * 0.02;
+    g.save(); g.strokeStyle = `rgba(${inkRgb},.16)`; g.lineWidth = 1.6 * U;
+    for (let i = 0; i < n; i++) { const a = rot + (i / n) * Math.PI * 2; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R); g.stroke(); }
+    for (let ring = 1; ring <= 22; ring++) {
+      const rr = (ring / 22) ** 1.15 * R;
+      g.beginPath();
+      for (let i = 0; i <= n; i++) { const a = rot + (i / n) * Math.PI * 2, sag = 1 - 0.06 * Math.sin(i * 1.7 + ring); const px = cx + Math.cos(a) * rr * sag, py = cy + Math.sin(a) * rr * sag; i ? g.lineTo(px, py) : g.moveTo(px, py); }
+      g.stroke();
+    }
+    for (let i = 0; i < 70; i++) { // dew
+      const a = rot + Math.floor(hash(i * 3.3) * n) / n * Math.PI * 2, rr = hash(i * 5.9) * R, gl = 0.25 + 0.75 * Math.max(0, Math.sin(t * 2 + i * 1.3));
+      g.fillStyle = `rgba(${inkRgb},${0.35 * gl})`; g.beginPath(); g.arc(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr, 3 * U, 0, Math.PI * 2); g.fill();
+    }
+    g.restore();
+  }
+}
 const grain = (() => { const c = mkCanvas(256, 256), x = c.getContext('2d'), d = x.createImageData(256, 256); for (let i = 0; i < d.data.length; i += 4) { const v = hash(i * 0.013 + 5) * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 255; } x.putImageData(d, 0, 0); return c; })();
 
 window.draw = async (i) => {
@@ -109,6 +146,7 @@ window.draw = async (i) => {
   // a very soft warm light behind the phone
   const gl = g.createRadialGradient(W * 0.5, H * 0.7, 0, W * 0.5, H * 0.7, H * 0.55); gl.addColorStop(0, `rgba(${THEME.GLOW},${THEME.GLOWA})`); gl.addColorStop(1, `rgba(${THEME.GLOW},0)`);
   g.fillStyle = gl; g.fillRect(0, 0, W, H);
+  background(t);
 
   if (t < T.rec0) {
     // INTRO: the logo and the name settle in, small and quiet; a hairline draws across
