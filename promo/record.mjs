@@ -202,6 +202,19 @@ async function scroll(x, y, dy, s = 0.9) {
   const n = Math.round(s * FPS); let done = 0;
   for (let i = 1; i <= n; i++) { const to = dy * ease(i / n); await page.mouse.wheel(0, to - done); done = to; await shoot(); }
 }
+// Press on a tile and scroll while still pressing, then let go: the page flashes that tile's colour
+// on the press and drifts toward the NFT in the middle as it scrolls. Nothing opens.
+async function pressScroll(x, y, dy, s = 0.9) {
+  await moveTo(x, y, 0.3);
+  log.taps.push({ t: frame / FPS, x: x / W, y: y / H, swipe: true });
+  for (const sc of [0.9, 0.8, 0.74]) { cur.scale = sc; await shoot(); }
+  await page.mouse.down();
+  for (let i = 0; i < 8; i++) await shoot();
+  const n = Math.round(s * FPS); let done = 0;
+  for (let i = 1; i <= n; i++) { const to = dy * ease(i / n); await page.mouse.wheel(0, to - done); done = to; await shoot(); }
+  await page.mouse.move(x + 6, y + 4); await page.mouse.up();
+  for (const sc of [0.8, 0.9, 1]) { cur.scale = sc; await shoot(); }
+}
 async function typeText(text) { for (const ch of text) { await page.keyboard.type(ch); await hold(0.07); } }
 async function typeInto(locator, text) { await tap(locator); await hold(0.15); await typeText(text); await hold(0.3); }
 
@@ -519,19 +532,23 @@ async function launch() {
   await tryTap('button.view[data-view="listed"]');
   await ready('#grid .nft .pr:not(.none)');
   await hold(0.2);
-  await scroll(W * 0.5, H * 0.7, 900, 1.1);
+  // the colour show: press tiles (left, right, left) and scroll on, no words over it
+  mark('colour');
+  await pressScroll(W * 0.27, H * 0.62, 620, 0.85);
   await ready('#grid .nft .pr:not(.none)');
-  await scroll(W * 0.5, H * 0.7, 900, 1.0);
+  await pressScroll(W * 0.73, H * 0.66, 620, 0.85);
   await ready('#grid .nft .pr:not(.none)');
-  await hold(0.2);
+  await pressScroll(W * 0.27, H * 0.6, 620, 0.85);
+  await ready('#grid .nft .pr:not(.none)');
+  await hold(0.15);
   mark('item');
   await tap('#grid button.nft >> nth=0');
   await hold(0.05);
   await ready();
   await hold(0.5);
   mark('swipe');
-  await swipeCard(1); await hold(0.45);
-  await swipeCard(1); await hold(0.45);
+  await swipeCard(1); await hold(0.35);
+  await swipeCard(1); await hold(0.35);
   await closeSheet();
   await hold(0.2);
   mark('buy');

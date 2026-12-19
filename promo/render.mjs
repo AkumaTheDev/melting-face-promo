@@ -15,7 +15,7 @@ const FRAMES = path.join(OUT, EVERY ? 'preview' : 'frames');
 fs.rmSync(FRAMES, { recursive: true, force: true }); fs.mkdirSync(FRAMES, { recursive: true });
 const log = JSON.parse(fs.readFileSync(path.join(OUT, 'log.json'), 'utf8'));
 // The launch advert is upright: 1440x2560 (as many pixels as the wide ones at 2560x1440).
-const W = Number(process.env.W || (log.demo === 'launch' ? 1440 : 2560)), H = Number(process.env.H || (log.demo === 'launch' ? 2560 : 1440));
+const W = Number(process.env.W || (/^launch/.test(log.demo) ? 1440 : 2560)), H = Number(process.env.H || (/^launch/.test(log.demo) ? 2560 : 1440));
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2' };
 const server = http.createServer((req, res) => {
@@ -29,12 +29,14 @@ const page = await browser.newPage({ viewport: { width: W, height: H }, deviceSc
 page.on('console', (m) => m.type() === 'error' && console.log('page:', m.text()));
 page.on('pageerror', (e) => console.log('page error:', e.message));
 // launch.html: the upright MELTING FACE launch advert (DEMO=launch); render.html: the older wide ones.
-const PAGE = log.demo === 'launch' ? 'launch.html' : 'render.html';
+// Each launch tour has its own style: launch = cinematic 3D phone, launch2 = kinetic full-screen,
+// launch3 = editorial (light, flat, clean).
+const PAGE = { launch: 'launch.html', launch2: 'launch-kinetic.html', launch3: 'launch-editorial.html' }[log.demo] || 'render.html';
 await page.goto(`http://127.0.0.1:8765/${PAGE}?theme=${process.env.THEME || 'purple'}`);
 await page.waitForFunction(() => window.ready, null, { timeout: 60000 });
 const { frames: n, total } = await page.evaluate((l) => window.init(l), log);
 // The soundtrack's cue sheet (audio.mjs), next to the frames so the encode job gets it too.
-if (PAGE === 'launch.html') fs.writeFileSync(path.join(FRAMES, 'events.json'), JSON.stringify(await page.evaluate(() => window.events())));
+if (PAGE.startsWith('launch')) fs.writeFileSync(path.join(FRAMES, 'events.json'), JSON.stringify(await page.evaluate(() => window.events())));
 console.log(`render: ${n} frames, ${total.toFixed(1)} s (demo ${(log.frames / log.fps).toFixed(1)} s, ${log.taps.length} taps), ${W}x${H}${EVERY ? `, every ${EVERY}th` : ''}`);
 const T0 = Date.now();
 let k = 0;

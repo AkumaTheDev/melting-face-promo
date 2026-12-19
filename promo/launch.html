@@ -212,7 +212,7 @@ for (const [x, y] of [[0.075, 0.075], [0.075, -0.075], [-0.07, 0]]) {
   const r = new THREE.Mesh(new THREE.CylinderGeometry(0.063, 0.063, 0.022, 48), lensRing); r.rotation.x = Math.PI / 2; r.position.set(x, y, -0.02); cam.add(r);
   const l = new THREE.Mesh(new THREE.SphereGeometry(0.05, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), lensGlass); l.rotation.x = -Math.PI / 2; l.scale.y = 0.25; l.position.set(x, y, -0.031); cam.add(l);
 }
-const ripples = [0, 1, 2, 3].map(() => { const m = new THREE.Mesh(new THREE.RingGeometry(0.7, 1, 48), new THREE.MeshBasicMaterial({ color: 0x7dffc0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false })); m.position.z = D / 2 + 0.002; phone.add(m); return m; });
+const ripples = [].map(() => { const m = new THREE.Mesh(new THREE.RingGeometry(0.7, 1, 48), new THREE.MeshBasicMaterial({ color: 0x7dffc0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false })); m.position.z = D / 2 + 0.002; phone.add(m); return m; });
 const shock = new THREE.Mesh(new THREE.RingGeometry(0.96, 1, 96), new THREE.MeshBasicMaterial({ color: 0x8dffc8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
 scene.add(shock);
 const key = new THREE.DirectionalLight(0xffffff, 1.4); key.position.set(-3, 4, 5); scene.add(key);
@@ -241,9 +241,10 @@ const words = (line) => line.split(' ').map((w) => ({ text: w.replace(/\*/g, '')
 // The scenes: a headline over each part of the demo (times from record.mjs's marks).
 const SCENES = (at, rec) => [
   { from: at('board', 0) + 0.1, kicker: 'MELTING FACE', title: ['The NFT market', 'for *Starknet.*'] },
-  { from: at('listed', 4.5), kicker: 'BUY · SELL · OFFER', title: ['Find', '*the one.*'] },
-  { from: at('item', 6.4), kicker: 'HOLO CARDS', title: ['Hold it', '*in your hand.*'] },
-  { from: at('traits', 9.3), kicker: 'RARITY', title: ['Flip it.', '*See its rank.*'] },
+  { from: at('colour', 1.6), blank: true }, // the colours shifting under the finger speak for themselves
+  { from: at('item', 4.5), kicker: 'SWIPE', title: ['Swipe', '*through them.*'] },
+  { from: at('buy', 8), kicker: 'BUY THE FLOOR', title: ['Buy in', '*one tap.*'] },
+  { from: at('tokens', 9.5), kicker: 'ANY TOKEN', title: ['Offer in', '*any token.*'] },
 ];
 // One headline block at the top. p: 0→1 coming in, q: 0→1 going out.
 function headline(c, p, q, t, y0 = 170 * U) {
@@ -371,7 +372,7 @@ function speed(t) { return 0.04 + 0.6 * ss(0, 1, t) * (1 - ss(1.5, 2.5, t)) + 5 
 window.events = () => {
   const tr = (p) => T.rec0 + p.t;
   return {
-    total: T.total, rise: T.rise, land: T.rec0 - 0.05, bb: null, outro: T.outro, google: null, account: null,
+    style: 'cinematic', total: T.total, rise: T.rise, land: T.rec0 - 0.05, bb: null, outro: T.outro, google: null, account: null,
     scenes: scenes.map((c) => c.from), taps: L.taps.filter((p) => !p.swipe).map(tr), swipes: L.taps.filter((p) => p.swipe).map(tr),
     coinHits: stream.map((s) => T.bb + s.t0 + s.dur),
   };
@@ -379,8 +380,32 @@ window.events = () => {
 
 // ───────────────────────── the screen: status bar + the recorded frame ─────────────────────────
 const shot = new Image(); let shotSrc = '';
-async function paintScreen(src) {
-  if (src !== shotSrc) { shot.src = src; await shot.decode(); shotSrc = src; } else return;
+// A fingertip over the glass where the recording's pointer is: skin, a nail, a soft shadow,
+// pressed flatter on a tap. Drawn into the screen so it tilts with the phone.
+function finger(c) {
+  if (!c || c[2] <= 0.01) return;
+  const x = c[0] * 1170, y = STATUS + c[1] * (2532 - STATUS), press = clamp((1 - c[3]) / 0.26), a = c[2];
+  sg.save(); sg.globalAlpha = a; sg.translate(x, y); sg.rotate(-0.38);
+  const w = 168, len = 900;
+  // shadow on the glass, closer and darker when pressed
+  sg.save(); sg.translate(26 - press * 18, 34 - press * 22); sg.filter = `blur(${26 - press * 12}px)`; sg.fillStyle = `rgba(0,0,0,${0.35 + press * 0.2})`;
+  sg.beginPath(); sg.roundRect(-w / 2, -w * 0.45, w, len, w / 2); sg.fill(); sg.restore();
+  const sk = sg.createLinearGradient(-w / 2, 0, w / 2, 0); sk.addColorStop(0, '#b77a5f'); sk.addColorStop(0.35, '#e7b49a'); sk.addColorStop(0.7, '#f0c3aa'); sk.addColorStop(1, '#a86d54');
+  sg.fillStyle = sk; sg.beginPath(); sg.roundRect(-w / 2, -w * 0.45, w, len, w / 2); sg.fill();
+  // the pad flattening against the glass
+  sg.fillStyle = `rgba(255,220,205,${0.15 + press * 0.25})`; sg.beginPath(); sg.ellipse(0, -w * 0.12, w * 0.36, w * 0.3 * (1 + press * 0.2), 0, 0, Math.PI * 2); sg.fill();
+  // the nail
+  const nl = sg.createLinearGradient(0, -w * 0.32, 0, w * 0.5); nl.addColorStop(0, '#f7ddd2'); nl.addColorStop(1, '#e2a993');
+  sg.fillStyle = nl; sg.beginPath(); sg.roundRect(-w * 0.3, -w * 0.3, w * 0.6, w * 0.78, [w * 0.3, w * 0.3, w * 0.12, w * 0.12]); sg.fill();
+  sg.fillStyle = 'rgba(255,255,255,.45)'; sg.beginPath(); sg.ellipse(-w * 0.1, -w * 0.08, w * 0.06, w * 0.2, 0, 0, Math.PI * 2); sg.fill();
+  sg.strokeStyle = 'rgba(120,70,50,.35)'; sg.lineWidth = 3; sg.beginPath(); sg.moveTo(-w * 0.32, w * 0.62); sg.quadraticCurveTo(0, w * 0.7, w * 0.32, w * 0.62); sg.stroke();
+  sg.restore();
+}
+let lastKey = '';
+async function paintScreen(src, cur) {
+  const key = src + (cur ? cur.join(',') : '');
+  if (key === lastKey) return; lastKey = key;
+  if (src !== shotSrc) { shot.src = src; await shot.decode(); shotSrc = src; }
   sg.drawImage(shot, 0, STATUS, 1170, 2532 - STATUS);
   const px = sg.getImageData(10, STATUS + 2, 1, 1).data;
   sg.fillStyle = `rgb(${px[0]},${px[1]},${px[2]})`; sg.fillRect(0, 0, 1170, STATUS);
@@ -394,6 +419,7 @@ async function paintScreen(src) {
   sg.fillStyle = ink; sg.beginPath(); sg.roundRect(343 * 3, 26.5 * 3, 18 * 3, 8 * 3, 2.5 * 3); sg.fill(); sg.fillRect(367.3 * 3, 28.5 * 3, 1.6 * 3, 4 * 3);
   sg.fillStyle = '#000'; sg.beginPath(); sg.roundRect(1170 / 2 - 63 * 3, 11 * 3, 126 * 3, 37 * 3, 18.5 * 3); sg.fill();
   sg.fillStyle = 'rgba(255,255,255,.75)'; sg.beginPath(); sg.roundRect(1170 / 2 - 67 * 3, 2532 - 13 * 3, 134 * 3, 5 * 3, 2.5 * 3); sg.fill();
+  finger(cur);
   sgS.drawImage(scr, 0, 0, scrS.width, scrS.height);
   screenTex.needsUpdate = true;
 }
@@ -408,11 +434,11 @@ function poseAt(t) {
   const s0 = scenes[j].from - 0.7, k = eInOut((t - s0) / 1.6), a = P(j - 1), b = P(j);
   return j === 0 ? b : a.map((v, i) => lerp(v, b[i], k));
 }
-const PHONE_Y = -0.3; // the phone sits low: the headline owns the top of the frame
+const PHONE_Y = -0.36; // the phone sits low: the headline owns the top of the frame
 window.draw = async (i) => {
   const FPS = T.fps, t = i / FPS;
   const ri = Math.max(0, Math.min(L.frames - 1, Math.floor((t - T.rec0) * FPS)));
-  await paintScreen(`/src/${String(ri + 1).padStart(5, '0')}.jpg`);
+  await paintScreen(`/src/${String(ri + 1).padStart(5, '0')}.jpg`, L.cur?.[ri]);
   const flowV = T.flow[Math.min(i, T.flow.length - 1)];
   const tr = t - T.rec0;
   let flash = 0, ca = 0, camShake = 0;
@@ -437,11 +463,8 @@ window.draw = async (i) => {
   py = lerp(-3.4, py, e); pz = lerp(-2.5, pz, e); ry = lerp(-Math.PI * 2 - 0.6, ry, eOut(rise)); rx = lerp(0.9, rx, e);
   let show = t >= T.rise;
   // ripples on the screen where it was touched
-  const recent = L.taps.filter((p) => !p.swipe && tr - p.t >= 0 && tr - p.t < 0.6).slice(-4);
-  ripples.forEach((r, j) => { const p = recent[j]; if (!p) { r.material.opacity = 0; return; } const k = (tr - p.t) / 0.6;
-    r.position.x = (p.x - 0.5) * SW; r.position.y = (0.5 - (STATUS / 3 + p.y * 790) / 844) * SH; r.scale.setScalar(0.02 + 0.09 * eOut(k)); r.material.opacity = (1 - k) * 0.85; });
   const land = T.rec0 - 0.05;
-  flash += pulse(t, land, 7) * 0.06; ca += pulse(t, land, 5) * 0.01; camShake += pulse(t, land, 4);
+   ca += pulse(t, land, 5) * 0.01; camShake += pulse(t, land, 4);
   shock.position.set(px, py, pz - 0.05); { const k = clamp((t - land) / 1.1); shock.scale.setScalar(0.9 + 2.6 * eOut(k)); shock.material.opacity = t > land ? (1 - k) * 0.7 : 0; }
 
   // ── the buyback: the phone eases down and back, the coin arrives above it, fees stream up into it
@@ -481,8 +504,8 @@ window.draw = async (i) => {
   sweepMat.uniforms.s.value = sw; sweepMat.uniforms.a.value = swa;
 
   // ── the camera: a slow push through each scene; the intro and outro from a little further out
-  let dist = 5.35 - 0.25 * ss(T.rec0, T.rec0 + 6, t) + 0.12 * Math.sin(t * 0.21);
-  if (t < T.rec0) dist = lerp(5.9, 5.35, ss(0, T.rec0, t));
+  let dist = 4.55 - 0.2 * ss(T.rec0, T.rec0 + 6, t) + 0.08 * Math.sin(t * 0.21);
+  if (t < T.rec0) dist = lerp(5.9, 4.55, ss(0, T.rec0, t));
   let tx = 0, ty = 0.02, yaw = 0.05 * Math.sin(t * 0.17), pitch = 0.02;
   if (t >= T.bb) { const k = eInOut((t - T.bb) / 1.4); dist = lerp(dist, 5.6, k); ty = lerp(ty, 0.05, k); }
   if (inOutro) { dist = 5.6 - 0.35 * ss(T.outro, T.total, t); ty = 0.05; yaw = 0.03 * Math.sin(t * 0.3); }
@@ -491,7 +514,7 @@ window.draw = async (i) => {
   camera.lookAt(tx, ty, 0);
 
   // flashes: the burst, the outro
-  flash += ss(T.rise - 0.15, T.rise, t) * (1 - ss(T.rise, T.rise + 0.45, t)) * 0.3 + ss(T.outro - 0.1, T.outro + 0.05, t) * (1 - ss(T.outro + 0.05, T.outro + 0.5, t)) * 0.22;
+  
   ca += ss(T.rise - 0.2, T.rise, t) * (1 - ss(T.rise, T.rise + 0.7, t)) * 0.025;
 
   bgMat.uniforms.t.value = t; bgMat.uniforms.amt.value = ss(0, 0.6, t); bgMat.uniforms.gold.value = ss(T.bb + 0.2, T.bb + 1.6, t) * (1 - ss(T.outro, T.outro + 1.5, t)) * 0.6;
@@ -521,11 +544,11 @@ window.draw = async (i) => {
       g.restore();
     }
     flare(lerp(-W * 0.3, W / 2, eOut((t - 0.4) / 0.7)), H * 0.42, ss(0.4, 0.8, t) * (1 - ss(1.2, 1.8, t)) * 0.9, '120,255,190', 1.3);
-    flare(W / 2, H * 0.42, pulse(t, T.rise, 3) * 1.1, '160,255,210', 1.6);
+    flare(W / 2, H * 0.42, pulse(t, T.rise, 4) * 0.5, '160,255,210', 1.3);
   }
 
   // headlines over the demo
-  for (const c of scenes) headline(c, clamp((t - c.from) / 1.0), clamp((t - (c.to - 0.4)) / 0.4), t);
+  for (const c of scenes) if (!c.blank) headline(c, clamp((t - c.from) / 1.0), clamp((t - (c.to - 0.4)) / 0.4), t);
 
   // the Google → Starknet account callout, beside the phone as the login happens
   {

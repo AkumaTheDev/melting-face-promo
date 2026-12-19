@@ -1,0 +1,163 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>html,body{margin:0;background:#f4f3ef;overflow:hidden}canvas{display:block}</style>
+</head>
+<body>
+<script type="module">
+// MELTING FACE launch advert, style 3: EDITORIAL. Light and calm: an off-white page, a flat phone
+// (no 3D) with a soft shadow, one big black headline at a time, a thin counter, and a plain cursor
+// for the pointer. The recording (record.mjs DEMO=launch3) shows the Login sheet's options, then
+// Schizodio and four more collections; the headline names each collection as it opens.
+// 2D canvas only. Same interface as launch.html: init(log), draw(i) → JPEG data URL, events().
+const W = innerWidth, H = innerHeight, U = W / 1080;
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const lerp = (a, b, k) => a + (b - a) * k;
+const ss = (a, b, x) => { const k = clamp((x - a) / (b - a)); return k * k * (3 - 2 * k); };
+const eOut = (k) => 1 - (1 - clamp(k)) ** 3;
+const eInOut = (k) => { k = clamp(k); return k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2; };
+const hash = (n) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+const img = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error(src)); i.src = src; });
+const mkCanvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+const out = mkCanvas(W, H); document.body.append(out);
+const g = out.getContext('2d'); g.imageSmoothingQuality = 'high';
+const D = "'Unbounded', system-ui, sans-serif", UI = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+const PAPER = '#f4f3ef', INK = '#0e0f0e', SOFT = '#6d6f6b', ACC = '#1fa463';
+
+let L, T = {}, A = {}, heads = [];
+window.init = async (log) => {
+  L = log;
+  for (const w of ['700', '900']) { const f = new FontFace('Unbounded', `url(/assets/unbounded-${w}.woff2)`, { weight: w }); await f.load(); document.fonts.add(f); }
+  A.melt = await img('/assets/melt-logo.webp');
+  const FPS = log.fps, rec = log.frames / FPS, m = log.marks || {};
+  T.fps = FPS; T.rec0 = 1.7; T.rec = Math.min(rec, 19.7 - 1.7 - 3.4); T.outro = T.rec0 + T.rec; T.total = T.outro + 3.4;
+  // one headline per part: [mark, kicker, title]
+  const plan = [['login', 'SIGN IN', 'Your wallet.\nOr Google.'], ['c0', 'COLLECTION 01', 'Schizodio'], ['c1', 'COLLECTION 02', 'Bloberts'], ['c2', 'COLLECTION 03', 'Bald Kings'], ['c3', 'COLLECTION 04', 'Shielded Cat'], ['c4', 'COLLECTION 05', 'Ducks Frens']];
+  heads = plan.filter(([k]) => m[k] != null).map(([k, kick, title]) => ({ from: T.rec0 + m[k] + 0.1, kick, title })).filter((h) => h.from < T.outro - 0.6);
+  heads.forEach((h, i) => { h.to = i + 1 < heads.length ? heads[i + 1].from : T.outro; });
+  return { total: T.total, frames: Math.round(T.total * FPS) };
+};
+window.events = () => {
+  const tr = (p) => T.rec0 + p.t;
+  return { style: 'editorial', total: T.total, rise: T.rec0 - 0.6, land: T.rec0, bb: null, outro: T.outro, google: null, account: null,
+    scenes: heads.map((h) => h.from), taps: L.taps.filter((p) => !p.swipe).map(tr), swipes: L.taps.filter((p) => p.swipe).map(tr), coinHits: [] };
+};
+
+const shot = new Image(); let shotSrc = '';
+async function frame(ri) { const src = `/src/${String(ri + 1).padStart(5, '0')}.jpg`; if (src !== shotSrc) { shot.src = src; await shot.decode(); shotSrc = src; } return shot; }
+
+// The flat phone: a black rounded body, the screen inset, a soft long shadow on the paper.
+const PH = { w: 640 * U, get h() { return this.w * 1580 / 780 + 0; } };
+function phone(cx, cy, scale, im, cur) {
+  const sw = PH.w * scale, sh = sw * 1580 / 780, bz = 16 * U * scale, r = 70 * U * scale;
+  const x = cx - sw / 2, y = cy - sh / 2;
+  g.save();
+  g.shadowColor = 'rgba(20,24,20,.28)'; g.shadowBlur = 90 * U * scale; g.shadowOffsetY = 50 * U * scale;
+  g.fillStyle = '#121312'; g.beginPath(); g.roundRect(x - bz, y - bz, sw + bz * 2, sh + bz * 2, r + bz); g.fill();
+  g.restore();
+  g.save(); g.beginPath(); g.roundRect(x, y, sw, sh, r); g.clip();
+  if (im) g.drawImage(im, x, y, sw, sh);
+  g.restore();
+  // a thin highlight on the body edge
+  g.strokeStyle = 'rgba(255,255,255,.12)'; g.lineWidth = 2 * U; g.beginPath(); g.roundRect(x - bz + 2 * U, y - bz + 2 * U, sw + bz * 2 - 4 * U, sh + bz * 2 - 4 * U, r + bz - 2 * U); g.stroke();
+  if (cur && cur[2] > 0.01) cursor(x + cur[0] * sw, y + cur[1] * sh, cur[2], cur[3], scale);
+}
+// A plain arrow cursor (black, white edge), nudged smaller on a click.
+const ARROW = new Path2D('M0 0 L0 22 L5.5 16.8 L9.4 25.6 L13 24 L9.2 15.4 L16.5 15.4 Z');
+function cursor(x, y, a, sc, scale) {
+  const press = clamp((1 - sc) / 0.26), s = (2.7 - press * 0.35) * U * scale;
+  g.save(); g.globalAlpha = a; g.translate(x, y); g.scale(s, s);
+  g.shadowColor = 'rgba(0,0,0,.3)'; g.shadowBlur = 6; g.shadowOffsetY = 1.5;
+  g.fillStyle = INK; g.fill(ARROW); g.shadowColor = 'transparent';
+  g.lineWidth = 1.6; g.lineJoin = 'round'; g.strokeStyle = '#fff'; g.stroke(ARROW);
+  g.restore();
+}
+// A headline revealed line by line from under a mask, and slid away up at its end.
+function headline(hd, t) {
+  const k = t - hd.from, kOut = t - (hd.to - 0.35); if (k < 0 || kOut > 0.35) return;
+  const outE = eInOut(kOut / 0.35);
+  g.save(); g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  const X = 90 * U, Y = 250 * U;
+  g.font = `700 ${24 * U}px ${D}`; g.letterSpacing = `${8 * U}px`; g.fillStyle = ACC;
+  g.globalAlpha = eOut(k / 0.4) * (1 - outE); g.fillText(hd.kick, X, Y - 20 * U * outE);
+  g.globalAlpha = 1 - outE;
+  g.font = `900 ${104 * U}px ${D}`; g.letterSpacing = `${-3 * U}px`; g.fillStyle = INK;
+  hd.title.split('\n').forEach((line, i) => {
+    const lk = eOut((k - 0.08 - i * 0.1) / 0.55), ly = Y + 120 * U + i * 118 * U;
+    g.save(); g.beginPath(); g.rect(0, ly - 110 * U, W, 140 * U); g.clip();
+    g.fillText(line, X, ly + (1 - lk) * 130 * U - outE * 130 * U);
+    g.restore();
+  });
+  g.restore();
+}
+const grain = (() => { const c = mkCanvas(256, 256), x = c.getContext('2d'), d = x.createImageData(256, 256); for (let i = 0; i < d.data.length; i += 4) { const v = hash(i * 0.013 + 5) * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 255; } x.putImageData(d, 0, 0); return c; })();
+
+window.draw = async (i) => {
+  const t = i / T.fps;
+  g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.filter = 'none';
+  g.fillStyle = PAPER; g.fillRect(0, 0, W, H);
+  // a very soft warm light behind the phone
+  const gl = g.createRadialGradient(W * 0.5, H * 0.7, 0, W * 0.5, H * 0.7, H * 0.55); gl.addColorStop(0, 'rgba(255,255,255,.9)'); gl.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gl; g.fillRect(0, 0, W, H);
+
+  if (t < T.rec0) {
+    // INTRO: the logo and the name settle in, small and quiet; a hairline draws across
+    const k = t / T.rec0;
+    g.save(); g.textAlign = 'center';
+    const ls = 230 * U, la = eOut((t - 0.1) / 0.6);
+    const lc = mkCanvas(Math.round(ls), Math.round(ls)), lx = lc.getContext('2d'); lx.drawImage(A.melt, 0, 0, lc.width, lc.height); lx.globalCompositeOperation = 'source-in'; lx.fillStyle = INK; lx.fillRect(0, 0, lc.width, lc.height);
+    g.globalAlpha = la * (1 - ss(1.25, 1.65, t)); g.drawImage(lc, W / 2 - ls / 2, H * 0.4 - ls / 2 + (1 - la) * 30 * U, ls, ls);
+    g.font = `900 ${96 * U}px ${D}`; g.letterSpacing = `${-2 * U}px`; g.fillStyle = INK;
+    const na = eOut((t - 0.35) / 0.6); g.globalAlpha = na * (1 - ss(1.25, 1.65, t));
+    g.fillText('MELTING FACE', W / 2, H * 0.4 + 230 * U + (1 - na) * 24 * U);
+    g.font = `700 ${24 * U}px ${D}`; g.letterSpacing = `${10 * U}px`; g.fillStyle = SOFT;
+    g.globalAlpha = eOut((t - 0.6) / 0.5) * (1 - ss(1.25, 1.65, t)); g.fillText('THE NFT MARKET ON STARKNET', W / 2 + 5 * U, H * 0.4 + 300 * U);
+    g.restore();
+    g.fillStyle = INK; g.fillRect(W / 2 - 300 * U * eInOut(k), H * 0.4 + 345 * U, 600 * U * eInOut(k), 2 * U);
+    // the phone rises in at the end
+    const r = eInOut((t - 1.15) / 0.55);
+    if (r > 0) { const im = await frame(0); phone(W / 2, lerp(H + 900 * U, H * 0.66, r), 1, im, null); }
+  } else if (t < T.outro) {
+    const ri = Math.max(0, Math.min(L.frames - 1, Math.floor((t - T.rec0) * T.fps)));
+    const im = await frame(ri);
+    // the phone breathes a touch at each new part
+    let bump = 0; for (const hd of heads) { const k = t - hd.from; if (k > 0 && k < 0.6) bump = Math.max(bump, Math.sin((k / 0.6) * Math.PI)); }
+    const drift = Math.sin(t * 0.9) * 6 * U;
+    phone(W / 2, H * 0.66 + drift, 1 + bump * 0.015, im, L.cur?.[ri]);
+    for (const hd of heads) headline(hd, t);
+    // the counter, bottom left, and a hairline progress
+    const n = heads.filter((h) => t >= h.from).length;
+    g.save(); g.font = `700 ${22 * U}px ${D}`; g.letterSpacing = `${4 * U}px`; g.fillStyle = SOFT; g.textAlign = 'left';
+    g.fillText(`${String(Math.max(1, n)).padStart(2, '0')} / ${String(heads.length).padStart(2, '0')}`, 90 * U, 140 * U);
+    g.fillStyle = 'rgba(14,15,14,.12)'; g.fillRect(90 * U, 160 * U, W - 180 * U, 2 * U);
+    g.fillStyle = INK; g.fillRect(90 * U, 160 * U, (W - 180 * U) * clamp((t - T.rec0) / T.rec), 2 * U);
+    g.restore();
+  } else {
+    // OUTRO: the phone sinks away, the name and the address, all black on paper
+    const k = t - T.outro;
+    const sink = eInOut(k / 0.6);
+    if (sink < 1) { const im = await frame(L.frames - 1); phone(W / 2, lerp(H * 0.66, H + 900 * U, sink), 1, im, null); }
+    g.save(); g.textAlign = 'center';
+    const ls = 250 * U, la = eOut((k - 0.35) / 0.6);
+    const lc = mkCanvas(Math.round(ls), Math.round(ls)), lx = lc.getContext('2d'); lx.drawImage(A.melt, 0, 0, lc.width, lc.height); lx.globalCompositeOperation = 'source-in'; lx.fillStyle = INK; lx.fillRect(0, 0, lc.width, lc.height);
+    g.globalAlpha = la; g.drawImage(lc, W / 2 - ls / 2, H * 0.36 - ls / 2 + (1 - la) * 30 * U, ls, ls);
+    g.font = `900 ${104 * U}px ${D}`; g.letterSpacing = `${-2 * U}px`; g.fillStyle = INK;
+    const na = eOut((k - 0.55) / 0.6); g.globalAlpha = na; g.fillText('MELTING FACE', W / 2, H * 0.36 + 250 * U + (1 - na) * 24 * U);
+    g.font = `500 ${40 * U}px ${UI}`; g.letterSpacing = '0px'; g.fillStyle = SOFT;
+    const ta = eOut((k - 0.8) / 0.6); g.globalAlpha = ta; g.fillText('Every collection. One market.', W / 2, H * 0.36 + 330 * U);
+    g.font = `700 ${40 * U}px ${D}`; g.letterSpacing = `${1 * U}px`;
+    const ua = eOut((k - 1.1) / 0.6); g.globalAlpha = ua;
+    const label = 'schizod.io/market', tw = g.measureText(label).width + 90 * U, bh = 96 * U, by = H * 0.36 + 400 * U;
+    g.fillStyle = INK; g.beginPath(); g.roundRect(W / 2 - tw / 2, by, tw, bh, bh / 2); g.fill();
+    g.fillStyle = PAPER; g.textBaseline = 'middle'; g.fillText(label, W / 2, by + bh / 2 + 2 * U);
+    g.restore();
+  }
+  g.save(); g.globalCompositeOperation = 'multiply'; g.globalAlpha = 0.05; g.fillStyle = g.createPattern(grain, 'repeat'); g.fillRect(0, 0, W, H); g.restore();
+  const fade = ss(T.total - 0.4, T.total, t) + (1 - ss(0, 0.25, t)); if (fade > 0) { g.fillStyle = `rgba(244,243,239,${clamp(fade)})`; g.fillRect(0, 0, W, H); }
+  return out.toDataURL('image/jpeg', 0.95);
+};
+window.ready = true;
+</script>
+</body>
+</html>
