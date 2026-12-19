@@ -633,7 +633,12 @@ async function pan(x0, y0, x1, y1, s = 1.2) {
 }
 async function lightAt(p, watch) { const m = await mapMid(); if (Math.hypot(p.x - m.x, p.y - m.y) > 12) await pan(p.x, p.y, m.x, m.y, 1.1); await hold(0.15); await tapAt(m.x, m.y); await hold(watch); }
 async function launch4() {
-  await page.goto(`${SITE}/spiderwebs/?coin=${BRRR}`, { waitUntil: 'domcontentloaded' });
+  // The page's clock is frozen (offCamera) before the map is made: the map times its fade-in from
+  // the clock it starts on, so a map built first and frozen after stays invisible.
+  await page.goto(`${SITE}/spiderwebs/`, { waitUntil: 'domcontentloaded' });
+  await offCamera(() => !!document.querySelector('.sw-input') && !document.body.classList.contains('booting'));
+  await page.fill('.sw-input', BRRR);
+  await page.click('.sw-go');
   await offCamera(() => { const b = document.querySelector('button.sw-holders:not(.sw-play-btn)'); const l = document.querySelector('.sw-loader'); return !!b && !b.hidden && (!l || l.hidden); }, 900000, undefined, 0);
   await ready();
   mark('map');
@@ -671,29 +676,25 @@ async function launch5() {
   mark('traits');
   await hold(0.4);
   await tap('#traitsBtn');
-  await hold(0.5);
+  await hold(0.35);
   await tap('.tf details:nth-of-type(1) summary');
-  await hold(0.6);
-  await tryTap('.tf details[open] .vals button.pill >> nth=2');
-  await hold(0.3);
-  await tap('.tf details:nth-of-type(2) summary');
   await hold(0.5);
-  await tryTap('.tf details:nth-of-type(2) .vals button.pill >> nth=4');
-  await hold(0.6);
+  await tryTap('.tf details[open] .vals button.pill >> nth=2');
+  await hold(0.5);
   await closeSheet();
-  await hold(0.2);
+  await hold(0.1);
   // undo it off camera if it left nothing to show
   if (!(await page.locator('#grid .nft').count())) { await page.evaluate(() => { document.querySelector('#traitsBtn').click(); [...document.querySelectorAll('.go-row button')].find((b) => b.textContent === 'Clear')?.click(); }); await offCamera(() => true, 5000, undefined, 600); }
-  await hold(0.6);
+  await hold(0.4);
   mark('rarity');
   await tap('#grid .nft >> nth=0');
   await hold(0.05);
   await ready();
   await hold(0.4);
   if (!(await tryTap('.flip-btn'))) await tryTap('.card');
-  await hold(1.9);
+  await hold(1.5);
   await closeSheet();
-  await hold(0.15);
+  await hold(0.1);
   mark('tokens');
   // clear the filter (off camera) so the Buy sheet has a floor to buy
   await page.evaluate(() => { document.querySelector('#traitsBtn').click(); [...document.querySelectorAll('.go-row button')].find((b) => b.textContent === 'Clear')?.click(); });
