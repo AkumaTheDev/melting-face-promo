@@ -132,20 +132,20 @@ window.draw = async (i) => {
     const lk = eExpo((t - 0.05) / 0.35);
     g.globalAlpha = 0.16 * lk; const ls = lerp(2.2, 1.0, lk) * 760 * U;
     g.drawImage(A.melt, W / 2 - ls / 2, H * 0.45 - ls / 2, ls, ls); g.globalAlpha = 1;
-    g.font = `900 ${190 * U}px ${D}`; g.letterSpacing = `${-6 * U}px`;
+    g.font = `900 ${148 * U}px ${D}`; g.letterSpacing = `${-5 * U}px`;
     word.forEach((wd, li) => {
       const total = g.measureText(wd).width; let x = W / 2 - total / 2;
       [...wd].forEach((ch, ci) => {
         const at = 0.12 + (li * 7 + ci) * 0.055, k = (t - at) / 0.12;
         const cw = g.measureText(ch).width;
         if (k > 0) { g.save(); g.textAlign = 'left'; g.globalAlpha = clamp(k * 2); const sc = lerp(1.8, 1, eExpo(k));
-          g.translate(x + cw / 2, H * 0.45 + (li ? 190 : 0) * U); g.scale(sc, sc);
+          g.translate(x + cw / 2, H * 0.45 + (li ? 160 : 0) * U); g.scale(sc, sc);
           g.fillStyle = li ? GREEN : '#fff'; g.fillText(ch, -cw / 2, 0); g.restore(); }
-        x += cw - 6 * U;
+        x += cw - 5 * U;
       });
     });
-    g.font = `700 ${34 * U}px ${D}`; g.letterSpacing = `${14 * U}px`; g.fillStyle = 'rgba(255,255,255,.85)';
-    g.globalAlpha = eOut((t - 0.95) / 0.3); g.fillText('THE NFT MARKET ON STARKNET', W / 2 + 7 * U, H * 0.45 + 300 * U);
+    g.font = `700 ${28 * U}px ${D}`; g.letterSpacing = `${10 * U}px`; g.fillStyle = 'rgba(255,255,255,.85)';
+    g.globalAlpha = eOut((t - 0.95) / 0.3); g.fillText('THE NFT MARKET ON STARKNET', W / 2 + 5 * U, H * 0.45 + 260 * U);
     g.restore();
   } else if (t < T.outro) {
     const ri = Math.max(0, Math.min(L.frames - 1, Math.floor((t - T.rec0) * T.fps)));
@@ -172,7 +172,7 @@ window.draw = async (i) => {
     const lc = mkCanvas(Math.round(ls), Math.round(ls)), lx = lc.getContext('2d'); lx.drawImage(A.melt, 0, 0, lc.width, lc.height); lx.globalCompositeOperation = 'source-in'; lx.fillStyle = INK; lx.fillRect(0, 0, lc.width, lc.height);
     g.drawImage(lc, W / 2 - ls / 2, H * 0.36 - ls / 2, ls, ls); g.restore();
     g.save(); g.textAlign = 'center'; g.fillStyle = INK;
-    g.font = `900 ${128 * U}px ${D}`; g.letterSpacing = `${-3 * U}px`;
+    g.font = `900 ${90 * U}px ${D}`; g.letterSpacing = `${-2 * U}px`;
     g.globalAlpha = eOut((k - 0.3) / 0.25); g.fillText('MELTING FACE', W / 2, H * 0.36 + 360 * U + (1 - eOut((k - 0.3) / 0.25)) * 40 * U);
     g.font = `700 ${46 * U}px ${D}`; g.letterSpacing = `${2 * U}px`;
     const uk = eOut((k - 0.7) / 0.3); g.globalAlpha = uk;
