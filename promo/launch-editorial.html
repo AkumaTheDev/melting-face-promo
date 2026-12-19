@@ -7,7 +7,7 @@
 <body>
 <script type="module">
 // MELTING FACE launch advert, style 3: EDITORIAL. Light and calm: an off-white page, a flat phone
-// (no 3D) with a soft shadow, one big black headline at a time, a thin counter, and a plain cursor
+// (no 3D) with a soft shadow, one big black headline at a time, and a plain cursor
 // for the pointer. The recording (record.mjs DEMO=launch3) shows the Login sheet's options, then
 // Schizodio and four more collections; the headline names each collection as it opens.
 // 2D canvas only. Same interface as launch.html: init(log), draw(i) → JPEG data URL, events().
@@ -23,7 +23,15 @@ const mkCanvas = (w, h) => { const c = document.createElement('canvas'); c.width
 const out = mkCanvas(W, H); document.body.append(out);
 const g = out.getContext('2d'); g.imageSmoothingQuality = 'high';
 const D = "'Unbounded', system-ui, sans-serif", UI = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
-const PAPER = '#f4f3ef', INK = '#0e0f0e', SOFT = '#6d6f6b', ACC = '#1fa463';
+// Colour themes (?theme=): paper (off-white, black type), black (black, green type), lime (green, black type).
+const THEMES = {
+  paper: { PAPER: '#f4f3ef', INK: '#0e0f0e', SOFT: '#6d6f6b', ACC: '#1fa463', GLOW: '255,255,255', GLOWA: 0.9, SHADOW: 'rgba(20,24,20,.28)', EDGE: 'rgba(255,255,255,.12)', GRAIN: 'multiply' },
+  black: { PAPER: '#050806', INK: '#2fd27a', SOFT: '#5f8f73', ACC: '#2fd27a', GLOW: '47,210,122', GLOWA: 0.1, SHADOW: 'rgba(0,0,0,.6)', EDGE: 'rgba(47,210,122,.35)', GRAIN: 'screen' },
+  lime: { PAPER: '#2fd27a', INK: '#050806', SOFT: '#0d4a2a', ACC: '#050806', GLOW: '190,255,215', GLOWA: 0.45, SHADOW: 'rgba(0,40,18,.35)', EDGE: 'rgba(255,255,255,.12)', GRAIN: 'multiply' },
+};
+const themeName = new URLSearchParams(location.search).get('theme');
+const THEME = THEMES[themeName === 'green' ? 'paper' : themeName] || THEMES.paper; // 'green' was the first runs' name for paper
+const { PAPER, INK, SOFT, ACC } = THEME;
 
 let L, T = {}, A = {}, heads = [];
 window.init = async (log) => {
@@ -33,7 +41,7 @@ window.init = async (log) => {
   const FPS = log.fps, rec = log.frames / FPS, m = log.marks || {};
   T.fps = FPS; T.rec0 = 1.7; T.rec = Math.min(rec, 19.7 - 1.7 - 3.4); T.outro = T.rec0 + T.rec; T.total = T.outro + 3.4;
   // one headline per part: [mark, kicker, title]
-  const plan = [['login', 'SIGN IN', 'Your wallet.\nOr Google.'], ['c0', 'COLLECTION 01', 'Schizodio'], ['c1', 'COLLECTION 02', 'Bloberts'], ['c2', 'COLLECTION 03', 'Bald Kings'], ['c3', 'COLLECTION 04', 'Shielded Cat'], ['c4', 'COLLECTION 05', 'Ducks Frens']];
+  const plan = [['login', 'SIGN IN', 'Your wallet.\nOr Google.'], ['c0', '', 'Schizodio'], ['c1', '', 'Bloberts'], ['c2', '', 'Bald Kings'], ['c3', '', 'Shielded Cat'], ['c4', '', 'Ducks Frens']];
   heads = plan.filter(([k]) => m[k] != null).map(([k, kick, title]) => ({ from: T.rec0 + m[k] + 0.1, kick, title })).filter((h) => h.from < T.outro - 0.6);
   heads.forEach((h, i) => { h.to = i + 1 < heads.length ? heads[i + 1].from : T.outro; });
   return { total: T.total, frames: Math.round(T.total * FPS) };
@@ -48,19 +56,20 @@ const shot = new Image(); let shotSrc = '';
 async function frame(ri) { const src = `/src/${String(ri + 1).padStart(5, '0')}.jpg`; if (src !== shotSrc) { shot.src = src; await shot.decode(); shotSrc = src; } return shot; }
 
 // The flat phone: a black rounded body, the screen inset, a soft long shadow on the paper.
-const PH = { w: 590 * U, get h() { return this.w * 1580 / 780 + 0; } };
+const PH = { w: 530 * U, get h() { return this.w * 1580 / 780 + 0; } };
+const PHY = H - 130 * U - (530 * U * 1580 / 780) / 2; // the phone's centre: its bottom sits well clear of the frame's edge
 function phone(cx, cy, scale, im, cur) {
   const sw = PH.w * scale, sh = sw * 1580 / 780, bz = 16 * U * scale, r = 70 * U * scale;
   const x = cx - sw / 2, y = cy - sh / 2;
   g.save();
-  g.shadowColor = 'rgba(20,24,20,.28)'; g.shadowBlur = 90 * U * scale; g.shadowOffsetY = 50 * U * scale;
+  g.shadowColor = THEME.SHADOW; g.shadowBlur = 90 * U * scale; g.shadowOffsetY = 50 * U * scale;
   g.fillStyle = '#121312'; g.beginPath(); g.roundRect(x - bz, y - bz, sw + bz * 2, sh + bz * 2, r + bz); g.fill();
   g.restore();
   g.save(); g.beginPath(); g.roundRect(x, y, sw, sh, r); g.clip();
   if (im) g.drawImage(im, x, y, sw, sh);
   g.restore();
   // a thin highlight on the body edge
-  g.strokeStyle = 'rgba(255,255,255,.12)'; g.lineWidth = 2 * U; g.beginPath(); g.roundRect(x - bz + 2 * U, y - bz + 2 * U, sw + bz * 2 - 4 * U, sh + bz * 2 - 4 * U, r + bz - 2 * U); g.stroke();
+  g.strokeStyle = THEME.EDGE; g.lineWidth = 2 * U; g.beginPath(); g.roundRect(x - bz + 2 * U, y - bz + 2 * U, sw + bz * 2 - 4 * U, sh + bz * 2 - 4 * U, r + bz - 2 * U); g.stroke();
   if (cur && cur[2] > 0.01) cursor(x + cur[0] * sw, y + cur[1] * sh, cur[2], cur[3], scale);
 }
 // A plain arrow cursor (black, white edge), nudged smaller on a click.
@@ -98,7 +107,7 @@ window.draw = async (i) => {
   g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.filter = 'none';
   g.fillStyle = PAPER; g.fillRect(0, 0, W, H);
   // a very soft warm light behind the phone
-  const gl = g.createRadialGradient(W * 0.5, H * 0.7, 0, W * 0.5, H * 0.7, H * 0.55); gl.addColorStop(0, 'rgba(255,255,255,.9)'); gl.addColorStop(1, 'rgba(255,255,255,0)');
+  const gl = g.createRadialGradient(W * 0.5, H * 0.7, 0, W * 0.5, H * 0.7, H * 0.55); gl.addColorStop(0, `rgba(${THEME.GLOW},${THEME.GLOWA})`); gl.addColorStop(1, `rgba(${THEME.GLOW},0)`);
   g.fillStyle = gl; g.fillRect(0, 0, W, H);
 
   if (t < T.rec0) {
@@ -117,28 +126,20 @@ window.draw = async (i) => {
     g.fillStyle = INK; g.fillRect(W / 2 - 300 * U * eInOut(k), H * 0.4 + 345 * U, 600 * U * eInOut(k), 2 * U);
     // the phone rises in at the end
     const r = eInOut((t - 1.15) / 0.55);
-    if (r > 0) { const im = await frame(0); phone(W / 2, lerp(H + 900 * U, H * 0.66, r), 1, im, null); }
+    if (r > 0) { const im = await frame(0); phone(W / 2, lerp(H + 900 * U, PHY, r), 1, im, null); }
   } else if (t < T.outro) {
     const ri = Math.max(0, Math.min(L.frames - 1, Math.floor((t - T.rec0) * T.fps)));
     const im = await frame(ri);
     // the phone breathes a touch at each new part
     let bump = 0; for (const hd of heads) { const k = t - hd.from; if (k > 0 && k < 0.6) bump = Math.max(bump, Math.sin((k / 0.6) * Math.PI)); }
     const drift = Math.sin(t * 0.9) * 6 * U;
-    phone(W / 2, H * 0.66 + drift, 1 + bump * 0.015, im, L.cur?.[ri]);
+    phone(W / 2, PHY + drift, 1 + bump * 0.015, im, L.cur?.[ri]);
     for (const hd of heads) headline(hd, t);
-    // the counter, bottom left, and a hairline progress
-    // the counter counts collections only (not the login part)
-    const cols = heads.filter((h) => h.kick.startsWith('COLLECTION')), n = cols.filter((h) => t >= h.from).length;
-    g.save(); g.font = `700 ${22 * U}px ${D}`; g.letterSpacing = `${4 * U}px`; g.fillStyle = SOFT; g.textAlign = 'left';
-    if (n) g.fillText(`${String(n).padStart(2, '0')} / ${String(cols.length).padStart(2, '0')}`, 90 * U, 140 * U);
-    g.fillStyle = 'rgba(14,15,14,.12)'; g.fillRect(90 * U, 160 * U, W - 180 * U, 2 * U);
-    g.fillStyle = INK; g.fillRect(90 * U, 160 * U, (W - 180 * U) * clamp((t - T.rec0) / T.rec), 2 * U);
-    g.restore();
   } else {
     // OUTRO: the phone sinks away, the name and the address, all black on paper
     const k = t - T.outro;
     const sink = eInOut(k / 0.6);
-    if (sink < 1) { const im = await frame(L.frames - 1); phone(W / 2, lerp(H * 0.66, H + 900 * U, sink), 1, im, null); }
+    if (sink < 1) { const im = await frame(L.frames - 1); phone(W / 2, lerp(PHY, H + 900 * U, sink), 1, im, null); }
     g.save(); g.textAlign = 'center';
     const ls = 250 * U, la = eOut((k - 0.35) / 0.6);
     const lc = mkCanvas(Math.round(ls), Math.round(ls)), lx = lc.getContext('2d'); lx.drawImage(A.melt, 0, 0, lc.width, lc.height); lx.globalCompositeOperation = 'source-in'; lx.fillStyle = INK; lx.fillRect(0, 0, lc.width, lc.height);
@@ -154,8 +155,8 @@ window.draw = async (i) => {
     g.fillStyle = PAPER; g.textBaseline = 'middle'; g.fillText(label, W / 2, by + bh / 2 + 2 * U);
     g.restore();
   }
-  g.save(); g.globalCompositeOperation = 'multiply'; g.globalAlpha = 0.05; g.fillStyle = g.createPattern(grain, 'repeat'); g.fillRect(0, 0, W, H); g.restore();
-  const fade = ss(T.total - 0.4, T.total, t) + (1 - ss(0, 0.25, t)); if (fade > 0) { g.fillStyle = `rgba(244,243,239,${clamp(fade)})`; g.fillRect(0, 0, W, H); }
+  g.save(); g.globalCompositeOperation = THEME.GRAIN; g.globalAlpha = 0.05; g.fillStyle = g.createPattern(grain, 'repeat'); g.fillRect(0, 0, W, H); g.restore();
+  const fade = ss(T.total - 0.4, T.total, t) + (1 - ss(0, 0.25, t)); if (fade > 0) { g.globalAlpha = clamp(fade); g.fillStyle = PAPER; g.fillRect(0, 0, W, H); g.globalAlpha = 1; }
   return out.toDataURL('image/jpeg', 0.95);
 };
 window.ready = true;
