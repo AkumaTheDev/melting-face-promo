@@ -51,6 +51,23 @@ document.body.append(renderer.domElement);
 const out = canvas(W, H); document.body.append(out);
 const g = out.getContext('2d');
 
+// Every line of type keeps a clear margin from both edges (9% of the width each side): a line that
+// would run closer is drawn at a smaller size, letter spacing shrunk with it.
+{
+  const MARGIN = 0.09, draw = g.fillText.bind(g);
+  g.fillText = (text, x, y, ...rest) => {
+    const m = g.getTransform(), sx = Math.hypot(m.a, m.b) || 1, dx = m.a * x + m.c * y + m.e, Wd = g.canvas.width, M = Wd * MARGIN;
+    const room = (g.textAlign === 'center' ? 2 * Math.min(dx - M, Wd - M - dx) : g.textAlign === 'right' || g.textAlign === 'end' ? dx - M : Wd - M - dx) / sx;
+    const w = g.measureText(text).width;
+    if (!(room > 0) || w <= room) return draw(text, x, y, ...rest);
+    const k = room / w, font = g.font, ls = g.letterSpacing;
+    g.font = font.replace(/([\d.]+)px/, (_, n) => `${n * k}px`);
+    g.letterSpacing = `${(parseFloat(ls) || 0) * k}px`;
+    draw(text, x, y, ...rest);
+    g.font = font; g.letterSpacing = ls;
+  };
+}
+
 const scene = new THREE.Scene();
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.03).texture;
 scene.environmentIntensity = 0.9;
@@ -402,20 +419,16 @@ const TIP = (() => {
     else { const s2 = along - arc, right = s2 >= side; y = right ? s2 - side : s2; x = (right ? 1 : -1) * half(y); }
     add(x, y, 2 + rnd(i * 1.7) * 1.6, 0.95, 0);
   }
-  // the nail: a rounded outline from near the tip to the cuticle, a little narrower than the finger
-  const nTop = -0.5 * w, nBot = 0.32 * w, nw = 0.31 * w;
-  const nailHalf = (y) => (y < nTop + nw ? nw * Math.sqrt(Math.max(0, 1 - ((y - (nTop + nw)) / nw) ** 2)) : nw * (1 - 0.06 * (y - nTop) / (nBot - nTop)));
-  for (let i = 0; i < 520; i++) {
-    const k = rnd(i * 4.1 + 2);
-    if (k < 0.72) { const y = nTop + rnd(i * 2.9) * (nBot - nTop); add((rnd(i * 6.1) < 0.5 ? -1 : 1) * nailHalf(y), y, 1.8 + rnd(i) * 1.4, 1, 1); }
-    else { const x = (rnd(i * 8.3) - 0.5) * 2 * nailHalf(nBot) * 0.98; add(x, nBot - 0.07 * w * (1 - (x / nw) ** 2), 1.8, 0.9, 1); } // cuticle, curving toward the tip
+  // the nail: one clean outline, rounded at both ends like a real nail (curved at the tip end and
+  // curved at the cuticle, nothing straight), a little narrower than the finger; nothing drawn inside it
+  const nTop = -0.52 * w, nBot = 0.3 * w, nw = 0.33 * w, ncy = (nTop + nBot) / 2, nh = (nBot - nTop) / 2, P = 3.2;
+  const nailHalf = (y) => nw * Math.max(0, 1 - Math.abs((y - ncy) / nh) ** P) ** (1 / P);
+  for (let i = 0; i < 620; i++) {
+    const th = rnd(i * 4.1 + 2) * Math.PI * 2, c = Math.cos(th), sn = Math.sin(th);
+    add(nw * Math.sign(c) * Math.abs(c) ** (2 / P), ncy + nh * Math.sign(sn) * Math.abs(sn) ** (2 / P), 1.8 + rnd(i) * 1.3, 1, 1);
   }
-  // the free edge: a bright arc just behind the tip; the half-moon at the cuticle, faint
-  for (let i = 0; i < 160; i++) { const x = (rnd(i * 9.7) - 0.5) * 2 * nw * 0.9; add(x, nTop + 0.2 * w + 0.07 * w * (x / nw) ** 2, 1.6, 0.8, 2); }
-  for (let i = 0; i < 70; i++) { const x = (rnd(i * 3.7) - 0.5) * 2 * nw * 0.5; add(x, nBot - 0.13 * w - 0.06 * w * (1 - (x / (nw * 0.5)) ** 2), 1.4, 0.4, 1); }
-  // nail surface: a few glints; skin: sparse dust
-  for (let i = 0; i < 260; i++) { const y = nTop + rnd(i * 5.9) * (nBot - nTop), x = (rnd(i * 2.3) - 0.5) * 2 * nailHalf(y) * 0.85; add(x, y, 1.2, 0.35, 1); }
-  for (let i = 0; i < 1100; i++) { const y = -tipR + rnd(i * 7.7) * (len + tipR), x = (rnd(i * 4.9) - 0.5) * 2 * half(y) * 0.95; if (Math.abs(x) < nailHalf(y) && y > nTop && y < nBot) continue; add(x, y, 1.1 + rnd(i) * 1.1, 0.4, 0); }
+  // skin: sparse dust (none on the nail)
+  for (let i = 0; i < 1100; i++) { const y = -tipR + rnd(i * 7.7) * (len + tipR), x = (rnd(i * 4.9) - 0.5) * 2 * half(y) * 0.95; if (y > nTop && y < nBot && Math.abs(x) < nailHalf(y) + 4) continue; add(x, y, 1.1 + rnd(i) * 1.1, 0.4, 0); }
   // knuckle creases
   for (const cy of [1.75 * w, 1.9 * w]) for (let i = 0; i < 60; i++) { const x = (rnd(i * 6.6 + cy) - 0.5) * 2 * half(cy) * 0.6; add(x, cy - 0.05 * w * (1 - (x / hw) ** 2), 1.3, 0.55, 0); }
   return { w, tipR, pts };

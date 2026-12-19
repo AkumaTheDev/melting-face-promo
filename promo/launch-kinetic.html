@@ -23,6 +23,23 @@ const img = (src) => new Promise((ok, no) => { const i = new Image(); i.onload =
 const mkCanvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 const out = mkCanvas(W, H); document.body.append(out);
 const g = out.getContext('2d'); g.imageSmoothingQuality = 'high';
+
+// Every line of type keeps a clear margin from both edges (9% of the width each side): a line that
+// would run closer is drawn at a smaller size, letter spacing shrunk with it.
+{
+  const MARGIN = 0.09, draw = g.fillText.bind(g);
+  g.fillText = (text, x, y, ...rest) => {
+    const m = g.getTransform(), sx = Math.hypot(m.a, m.b) || 1, dx = m.a * x + m.c * y + m.e, Wd = g.canvas.width, M = Wd * MARGIN;
+    const room = (g.textAlign === 'center' ? 2 * Math.min(dx - M, Wd - M - dx) : g.textAlign === 'right' || g.textAlign === 'end' ? dx - M : Wd - M - dx) / sx;
+    const w = g.measureText(text).width;
+    if (!(room > 0) || w <= room) return draw(text, x, y, ...rest);
+    const k = room / w, font = g.font, ls = g.letterSpacing;
+    g.font = font.replace(/([\d.]+)px/, (_, n) => `${n * k}px`);
+    g.letterSpacing = `${(parseFloat(ls) || 0) * k}px`;
+    draw(text, x, y, ...rest);
+    g.font = font; g.letterSpacing = ls;
+  };
+}
 const D = "'Unbounded', system-ui, sans-serif";
 const GREEN = '#2fd27a', INK = '#050806';
 
