@@ -16,10 +16,17 @@ TAG = sys.argv[1] if len(sys.argv) > 1 else 'brand-2026-12-19'
 HERE = os.path.dirname(os.path.abspath(__file__))
 THUMBS = os.path.join(HERE, 'thumbs')
 RAW = f'https://raw.githubusercontent.com/{REPO}/main/gallery/thumbs/'
-INTRO = 'Profile pictures (4000x4000), cover photos (6000x2000) and launch adverts (max 20 s).'
+INTROS = {
+    'brand-2026-12-19': 'Profile pictures (4000x4000), cover photos (6000x2000) and launch adverts (max 20 s).',
+    'screen-captures': 'Real screens of the live site, captured at phone size (500 CSS px wide, 2x or 3x). '
+                       'Reuse these for adverts and images instead of capturing again; the list is captures/INDEX.md.',
+}
+INTRO = INTROS.get(TAG, '')
 
 # (title, test on file name, columns, shown width): sized for a phone (~360 px wide)
 SECTIONS = [
+    ('NFT market screens', lambda n: n.startswith('market-'), 3, 110),
+    ('Memecoin Maker screens', lambda n: n.startswith('mm-'), 3, 110),
     ('Videos', lambda n: n.endswith('.mp4'), 3, 110),
     ('NFT market adverts', lambda n: '-nft-' in n, 3, 110),
     ('Social images', lambda n: re.search(r'-(memecoin|login|wallets|social|sample)', n), 3, 110),
