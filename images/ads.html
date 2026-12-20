@@ -1,0 +1,288 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>html,body{margin:0;background:#000}</style>
+<script type="importmap">{ "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/" } }</script>
+</head>
+<body>
+<script type="module">
+// MELTING FACE social images, 1:1: a bold headline, one 3D object on a flat colour, the mark and a caption.
+// Two themes: cyan (#22E4FF ground, black objects) and black (#050806 ground, graphite objects, cyan accents).
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const S = 2160, U = S / 1080;
+const CYAN = '#22e4ff', BLACK = '#050806';
+const img = (src) => new Promise((ok, no) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = () => no(new Error(src)); i.src = src; });
+const canvas = (w, h = w) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+const hash = (n) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+const A = {};
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1); renderer.setSize(S, S);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.VSMShadowMap;
+const env = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+
+let TH; // theme
+function theme(name) {
+  return name === 'black'
+    ? { name, bg: BLACK, bgLin: 0x050806, ink: '#ffffff', sub: CYAN, obj: 0x16191a, objRough: 0.3, face: '#1b1f20', emblem: CYAN, shadow: 0.75, rim: 0x22e4ff, glass: 0x9ff3ff }
+    : { name, bg: CYAN, bgLin: 0x22e4ff, ink: BLACK, sub: BLACK, obj: 0x0c0e0e, objRough: 0.32, face: '#141717', emblem: '#dfe9ea', shadow: 0.32, rim: 0xffffff, glass: 0xffffff };
+}
+
+// ───────── materials and parts ─────────
+const mats = () => ({
+  body: new THREE.MeshPhysicalMaterial({ color: TH.obj, roughness: TH.objRough, metalness: 0.1, clearcoat: 0.6, clearcoatRoughness: 0.25, envMapIntensity: 0.9 }),
+  light: new THREE.MeshPhysicalMaterial({ color: TH.name === 'black' ? 0x22e4ff : 0xe9f1f2, roughness: 0.35, clearcoat: 0.4, emissive: TH.name === 'black' ? 0x22e4ff : 0x000000, emissiveIntensity: TH.name === 'black' ? 0.55 : 0 }),
+  glass: new THREE.MeshPhysicalMaterial({ color: TH.glass, roughness: 0.02, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 2.2, transparent: true, opacity: TH.name === 'black' ? 0.14 : 0.22, depthWrite: false, side: THREE.DoubleSide }),
+});
+let M;
+function tinted(im, color, size = 512, pad = 0) { const c = canvas(size), x = c.getContext('2d'); x.drawImage(im, pad, pad, size - 2 * pad, size - 2 * pad); x.globalCompositeOperation = 'source-in'; x.fillStyle = color; x.fillRect(0, 0, size, size); return c; }
+function tex(c) { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; }
+// a coin face: dark disc, a fine ring, an icon (the melting face, or a token's own logo, round)
+function coinFace(kind = 'melt') {
+  const c = canvas(1024), x = c.getContext('2d');
+  x.fillStyle = TH.face; x.fillRect(0, 0, 1024, 1024);
+  x.strokeStyle = TH.name === 'black' ? 'rgba(34,228,255,.35)' : 'rgba(255,255,255,.12)'; x.lineWidth = 10; x.beginPath(); x.arc(512, 512, 455, 0, Math.PI * 2); x.stroke();
+  if (kind === 'melt') x.drawImage(tinted(A.melt, TH.emblem, 1024), 200, 190, 624, 624);
+  else { x.save(); x.beginPath(); x.arc(512, 512, 360, 0, Math.PI * 2); x.clip(); x.drawImage(A.tok[kind], 152, 152, 720, 720); x.restore(); }
+  return tex(c);
+}
+const faceCache = {};
+function coin(kind = 'melt', r = 0.5, h = 0.1) {
+  const g = new THREE.Group();
+  // rounded rim: a lathe profile
+  const pts = [], bev = h * 0.35;
+  pts.push(new THREE.Vector2(0, -h / 2));
+  for (let i = 0; i <= 8; i++) { const a = -Math.PI / 2 + (i / 8) * Math.PI / 2; pts.push(new THREE.Vector2(r - bev + Math.cos(a) * bev, -h / 2 + bev + Math.sin(a) * bev)); }
+  for (let i = 0; i <= 8; i++) { const a = (i / 8) * Math.PI / 2; pts.push(new THREE.Vector2(r - bev + Math.cos(a) * bev, h / 2 - bev + Math.sin(a) * bev)); }
+  pts.push(new THREE.Vector2(0, h / 2));
+  const rim = new THREE.Mesh(new THREE.LatheGeometry(pts, 96), M.body); rim.castShadow = rim.receiveShadow = true; g.add(rim);
+  // edge reeding: thin bars round the rim
+  const reed = new THREE.InstancedMesh(new THREE.BoxGeometry(0.012 * r, h * 0.42, 0.02 * r), M.body, 120);
+  const m4 = new THREE.Matrix4();
+  for (let i = 0; i < 120; i++) { const a = (i / 120) * Math.PI * 2; m4.makeRotationY(-a).setPosition(Math.cos(a) * (r + 0.002), 0, Math.sin(a) * (r + 0.002)); reed.setMatrixAt(i, m4); }
+  reed.castShadow = true; g.add(reed);
+  faceCache[kind] ||= coinFace(kind);
+  const fm = new THREE.MeshPhysicalMaterial({ map: faceCache[kind], roughness: 0.35, clearcoat: 0.7, clearcoatRoughness: 0.2, emissiveMap: TH.name === 'black' && kind === 'melt' ? faceCache[kind] : null, emissive: TH.name === 'black' && kind === 'melt' ? 0xffffff : 0x000000, emissiveIntensity: 0.12 });
+  for (const s of [1, -1]) { const f = new THREE.Mesh(new THREE.CircleGeometry(r - bev * 0.9, 96), fm); f.rotation.x = -s * Math.PI / 2; f.position.y = s * (h / 2 + 0.0015); if (s < 0) f.rotation.z = Math.PI; g.add(f); }
+  return g; // axis along Y: lies flat
+}
+const standing = (o, yaw = 0, lean = 0) => { const g = new THREE.Group(); o.rotation.x = Math.PI / 2; g.add(o); g.rotation.set(lean, yaw, 0); return g; };
+function stack(n, kind = 'melt', r = 0.5, h = 0.1) { const g = new THREE.Group(); for (let i = 0; i < n; i++) { const c = coin(kind, r, h); c.position.set((hash(i) - 0.5) * 0.04, h / 2 + i * h * 1.02, (hash(i + 9) - 0.5) * 0.04); c.rotation.y = hash(i + 3) * 6; g.add(c); } return g; }
+function rbox(w, h, d, r, mat) { const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 5, r), mat); m.castShadow = m.receiveShadow = true; return m; }
+function logoShape() {
+  const loops = A.loops, toV = (p) => new THREE.Vector2(p[0], p[1]);
+  const shape = new THREE.Shape(loops[0].pts.map(toV));
+  for (const l of loops.slice(1)) shape.holes.push(new THREE.Path(l.pts.map(toV)));
+  return shape;
+}
+function logo3d(depth = 0.18, size = 1) {
+  const geo = new THREE.ExtrudeGeometry(logoShape(), { depth, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.012, bevelSegments: 6, curveSegments: 12 });
+  geo.translate(0, 0, -depth / 2); geo.scale(size, size, size);
+  const m = new THREE.Mesh(geo, M.body); m.castShadow = m.receiveShadow = true; return m;
+}
+function textCard(w, h, draw, mat = {}) { const c = canvas(1024, Math.round(1024 * h / w)), x = c.getContext('2d'); draw(x, c.width, c.height); return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshPhysicalMaterial({ map: tex(c), roughness: 0.3, clearcoat: 0.5, transparent: true, ...mat })); }
+
+// ───────── the scenes ─────────
+// each: headline (2 lines), caption, build(scene) → { camera target y, distance }
+const SCENES = {
+  market: { head: ['The NFT market', 'for Starknet'], cap: 'Schizodio, Bloberts, Beasts, Ducks Frens and more', build(s) {
+    const names = ['beasts', 'bloberts', 'schizodio', 'ducks-frens', 'shielded-cat'];
+    names.forEach((n, i) => {
+      const k = i - 2, card = new THREE.Group();
+      card.add(rbox(0.78, 1.06, 0.035, 0.05, M.body));
+      const art = new THREE.Mesh(new THREE.PlaneGeometry(0.66, 0.66), new THREE.MeshPhysicalMaterial({ map: tex((() => { const c = canvas(512), x = c.getContext('2d'); x.drawImage(A.col[n], 0, 0, 512, 512); return c; })()), roughness: 0.4, clearcoat: 0.6 }));
+      art.position.set(0, 0, 0.0185); art.scale.setScalar(1.08); card.add(art);
+      const lab = textCard(0.66, 0.2, (x, w, h) => { x.fillStyle = TH.name === 'black' ? '#22e4ff' : '#e9f1f2'; x.font = `700 ${h * 0.34}px Unbounded`; x.textBaseline = 'middle'; x.fillText(A.colName[n], 0, h * 0.34); x.globalAlpha = 0.6; x.font = `400 ${h * 0.26}px "Space Mono"`; x.fillText('LISTED', 0, h * 0.75); });
+      card.position.set(k * 0.42, 0.62 + Math.abs(k) * -0.05, -Math.abs(k) * 0.08 + k * 0.01);
+      card.rotation.set(0, -k * 0.12, -k * 0.16);
+      s.add(card);
+    });
+    return { y: 0.62, d: 4.6, el: 0.12 };
+  } },
+  tokens: { head: ['Offer in', 'any token'], cap: 'STRK, ETH, USDC, USDT, SCHIZODIO and more', build(s) {
+    const st = stack(5, 'strk', 0.42, 0.09); st.position.set(-0.75, 0, 0.1); s.add(st);
+    const list = [['eth', -0.15, 0.05], ['schizodio', 0.55, 0.12], ['usdc', 1.15, -0.25]];
+    list.forEach(([k, x, z], i) => { const c = standing(coin(k, 0.42, 0.09), -0.35 + i * 0.15, -0.12); c.position.set(x, 0.43, z); s.add(c); });
+    const f = coin('usdt', 0.42, 0.09); f.position.set(0.25, 0.045, 0.75); f.rotation.y = 0.4; s.add(f);
+    return { y: 0.4, d: 5.0, el: 0.32, x: 0.15 };
+  } },
+  buyback: { head: ['Our NFT fees go', 'to the buyback'], cap: 'The MeltBuyback contract swaps them into SCHIZODIO', build(s) {
+    const st = stack(6, 'schizodio', 0.36, 0.085); s.add(st);
+    const c = standing(coin('schizodio', 0.36, 0.085), -0.25, 0); c.position.set(0.18, 0.37, 0.28); s.add(c);
+    const cube = rbox(1.15, 1.15, 1.15, 0.08, M.glass); cube.castShadow = false; cube.position.y = 0.575; s.add(cube);
+    s.rotation.y = 0.5;
+    return { y: 0.55, d: 5.0, el: 0.25 };
+  } },
+  buyback2: { head: ['The NFT', 'buyback system'], cap: 'Platform fees and Schizodio royalties become SCHIZODIO', build(s) {
+    const st = stack(7, 'schizodio', 0.4, 0.09); st.position.set(0, 0, 0); s.add(st);
+    const fall = [['strk', -0.7, 1.3, 0.2, 0.6], ['eth', 0.6, 1.35, -0.1, -0.8], ['usdc', -0.15, 1.5, 0.1, 1.2], ['usdt', 0.85, 1.0, 0.3, 0.3], ['wbtc', -0.85, 0.85, -0.2, -1.1]];
+    fall.forEach(([k, x, y, z, r]) => { const c = coin(k, 0.26, 0.06); c.position.set(x, y, z); c.rotation.set(r, r * 2, r * 0.7); s.add(c); });
+    return { y: 0.85, d: 5.6, el: 0.16 };
+  } },
+  zero: { head: ['Hold a Schizodio,', 'pay no platform fee'], cap: 'Sellers who still hold one pay only the creator royalty', build(s) {
+    const pts = [];
+    for (let i = 0; i < 18; i++) { const a = (i / 18) * Math.PI * 2; pts.push([-0.85 + Math.sin(a) * 0.5, 0.95 + Math.cos(a) * 0.78]); }
+    for (let i = 0; i < 9; i++) { const a = (i / 9) * Math.PI * 2; pts.push([0.35 + Math.sin(a) * 0.22, 1.48 + Math.cos(a) * 0.22]); pts.push([1.1 + Math.sin(a) * 0.22, 0.42 + Math.cos(a) * 0.22]); }
+    for (let i = 0; i < 10; i++) { const k = i / 9; pts.push([0.25 + k * 0.95, 0.2 + k * 1.5]); }
+    pts.forEach(([x, y], i) => { const c = standing(coin('melt', 0.1, 0.035), (hash(i) - 0.5) * 0.5, (hash(i + 5) - 0.5) * 0.3); c.position.set(x, y, (hash(i + 2) - 0.5) * 0.1); c.rotation.z = (hash(i + 7) - 0.5) * 0.6; s.add(c); });
+    return { y: 0.95, d: 5.6, el: 0.05, noFloor: true };
+  } },
+  memecoin: { head: ['Launch a memecoin', 'on Starknet'], cap: 'Melting Face Memecoin Maker', build(s) {
+    const base = rbox(2.3, 0.12, 0.5, 0.05, M.body); base.position.y = 0.06; s.add(base);
+    const bars = [[0.35, 0.25, 0.45, 0], [0.55, 0.3, 0.62, 0], [0.6, 0.12, 0.85, 1], [0.95, 0.35, 0.95, 0], [1.4, 0.45, 1.25, 0]];
+    bars.forEach(([top, len, wick, light], i) => {
+      const x = -0.9 + i * 0.45, b = rbox(0.24, len, 0.24, 0.035, light ? M.light : M.body); b.position.set(x, 0.12 + top - len / 2 + 0.25, 0); s.add(b);
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, wick, 16), M.light); w.position.set(x, 0.12 + wick / 2, -0.0); w.castShadow = true; s.add(w);
+    });
+    const c = standing(coin('melt', 0.3, 0.07), -0.3, 0); c.position.set(0.95, 1.9, 0.05); s.add(c);
+    s.rotation.y = -0.25;
+    return { y: 0.95, d: 6.2, el: 0.15 };
+  } },
+  webs: { head: ['See who holds', 'any Starknet coin'], cap: 'and how their wallets are tied together', build(s) {
+    const nodes = [];
+    for (let i = 0; i < 26; i++) { const a = hash(i) * Math.PI * 2, r = 0.25 + hash(i + 1) * 1.05, y = 0.95 + (hash(i + 2) - 0.5) * 1.4; nodes.push(new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r * 0.6)); }
+    nodes[0].set(0, 0.95, 0);
+    const big = coin('melt', 0.26, 0.08); const bg = standing(big, -0.2, 0); bg.position.copy(nodes[0]); s.add(bg);
+    nodes.slice(1).forEach((p, i) => { const r = 0.04 + hash(i + 4) ** 2 * 0.09; const m = new THREE.Mesh(new THREE.SphereGeometry(r, 32, 16), hash(i + 8) > 0.82 ? M.light : M.body); m.position.copy(p); m.castShadow = true; s.add(m); });
+    const link = (a, b) => { const d = b.clone().sub(a), m = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, d.length(), 8), M.light); m.position.copy(a).add(b).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); m.castShadow = true; s.add(m); };
+    for (let i = 1; i < nodes.length; i++) { link(nodes[i], nodes[hash(i * 3) > 0.55 ? 0 : Math.floor(hash(i * 5) * i)]); if (hash(i * 7) > 0.7) link(nodes[i], nodes[Math.floor(hash(i * 11) * nodes.length)]); }
+    return { y: 0.95, d: 5.4, el: 0.12, noFloor: false };
+  } },
+  locks: { head: ['Lock or vest', 'any Starknet token'], cap: 'Locks & Vesting, on MeltStreams', build(s) {
+    const body = rbox(1.0, 0.82, 0.36, 0.1, M.body); body.position.set(-0.2, 0.41, 0); s.add(body);
+    const sh = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.065, 24, 64, Math.PI), M.light); sh.position.set(-0.2, 0.82, 0); sh.castShadow = true; s.add(sh);
+    for (const x of [-0.52, 0.12]) { const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.12, 24), M.light); leg.position.set(x, 0.82, 0); s.add(leg); }
+    const mark = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.42), new THREE.MeshPhysicalMaterial({ map: tex(tinted(A.melt, TH.emblem, 512)), transparent: true, roughness: 0.3, clearcoat: 0.5 }));
+    mark.position.set(-0.2, 0.4, 0.181); s.add(mark);
+    const st = stack(4, 'melt', 0.3, 0.08); st.position.set(0.78, 0, 0.2); s.add(st);
+    s.rotation.y = -0.3;
+    return { y: 0.6, d: 4.6, el: 0.2 };
+  } },
+  vent: { head: ['Say it on-chain'], cap: 'Vents are pinned on the coin charts', build(s) {
+    const sh = new THREE.Shape(), w = 1.7, h = 0.95, r = 0.3, x0 = -w / 2, y0 = 0;
+    sh.moveTo(x0 + r, y0); sh.lineTo(x0 + 0.5, y0); sh.lineTo(x0 + 0.28, y0 - 0.32); sh.lineTo(x0 + 0.78, y0); sh.lineTo(x0 + w - r, y0); sh.quadraticCurveTo(x0 + w, y0, x0 + w, y0 + r);
+    sh.lineTo(x0 + w, y0 + h - r); sh.quadraticCurveTo(x0 + w, y0 + h, x0 + w - r, y0 + h); sh.lineTo(x0 + r, y0 + h); sh.quadraticCurveTo(x0, y0 + h, x0, y0 + h - r); sh.lineTo(x0, y0 + r); sh.quadraticCurveTo(x0, y0, x0 + r, y0);
+    const geo = new THREE.ExtrudeGeometry(sh, { depth: 0.22, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.04, bevelSegments: 6, curveSegments: 24 });
+    const b = new THREE.Mesh(geo, M.body); b.castShadow = true; b.position.set(0, 0.75, -0.11); s.add(b);
+    const t = textCard(1.4, 0.6, (x, W2, H2) => { x.fillStyle = TH.name === 'black' ? '#22e4ff' : '#e9f1f2'; x.font = `900 ${H2 * 0.5}px Unbounded`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('gm', W2 / 2, H2 * 0.52); }, { emissive: TH.name === 'black' ? 0x22e4ff : 0, emissiveIntensity: 0.4 });
+    t.position.set(0, 1.22, 0.165); s.add(t);
+    const bars = [[0.3, 0], [0.45, 1], [0.38, 0], [0.62, 0]];
+    bars.forEach(([hh, l], i) => { const m = rbox(0.16, hh, 0.16, 0.03, l ? M.light : M.body); m.position.set(0.55 + i * 0.25, hh / 2, -0.55); s.add(m); });
+    s.rotation.y = 0.28;
+    return { y: 0.85, d: 4.8, el: 0.12 };
+  } },
+  names: { head: ['Your name', 'on Starknet'], cap: '.schizo names: one payment, yours for good', build(s) {
+    const tag = new THREE.Group();
+    tag.add(rbox(1.9, 0.62, 0.1, 0.12, M.body));
+    const t = textCard(1.6, 0.42, (x, W2, H2) => { x.font = `900 ${H2 * 0.46}px Unbounded`; x.textBaseline = 'middle'; x.fillStyle = TH.name === 'black' ? '#ffffff' : '#e9f1f2'; x.fillText('you', W2 * 0.06, H2 * 0.52); const w0 = x.measureText('you').width; x.fillStyle = CYAN; x.fillText('.schizo', W2 * 0.06 + w0, H2 * 0.52); }, { emissive: TH.name === 'black' ? 0x0a3c44 : 0, emissiveIntensity: 1 });
+    t.position.set(0.12, 0, 0.051); tag.add(t);
+    const hole = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.022, 16, 48), M.light); hole.position.set(-0.78, 0, 0.055); tag.add(hole);
+    tag.position.y = 0.95; tag.rotation.set(-0.08, -0.25, 0.1); s.add(tag);
+    return { y: 0.9, d: 4.6, el: 0.15, noFloor: false };
+  } },
+  login: { head: ['Log in with', 'Google or Discord'], cap: 'A Starknet account in seconds, through Cartridge', build(s) {
+    const ph = new THREE.Group(), PW = 0.78, PH = 1.6;
+    ph.add(rbox(PW, PH, 0.07, 0.11, M.body));
+    const scr = textCard(PW * 0.92, PH * 0.955, (x, W2, H2) => {
+      x.fillStyle = TH.name === 'black' ? '#0a0e0f' : '#0b0d0d'; x.beginPath(); x.roundRect(0, 0, W2, H2, W2 * 0.12); x.fill();
+      x.drawImage(tinted(A.melt, CYAN, 256), W2 / 2 - W2 * 0.13, H2 * 0.16, W2 * 0.26, W2 * 0.26);
+      x.fillStyle = '#ffffff'; x.font = `900 ${W2 * 0.075}px Unbounded`; x.textAlign = 'center'; x.fillText('MELTING FACE', W2 / 2, H2 * 0.36);
+      const btn = (y, label, icon, bg, fg) => { x.fillStyle = bg; x.beginPath(); x.roundRect(W2 * 0.1, y, W2 * 0.8, H2 * 0.075, H2 * 0.0375); x.fill(); x.drawImage(icon, W2 * 0.17, y + H2 * 0.017, H2 * 0.042, H2 * 0.042); x.fillStyle = fg; x.font = `700 ${W2 * 0.05}px Unbounded`; x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillText(label, W2 * 0.27, y + H2 * 0.04); x.textBaseline = 'alphabetic'; };
+      btn(H2 * 0.5, 'Google', A.google, '#ffffff', '#111');
+      btn(H2 * 0.6, 'Discord', A.discord, '#5865f2', '#fff');
+      x.fillStyle = 'rgba(255,255,255,.45)'; x.font = `400 ${W2 * 0.04}px "Space Mono"`; x.textAlign = 'center'; x.fillText('or any Starknet wallet', W2 / 2, H2 * 0.74);
+    }, { emissive: 0xffffff, emissiveIntensity: 0.0, toneMapped: false });
+    scr.material = new THREE.MeshBasicMaterial({ map: scr.material.map, toneMapped: false, transparent: true });
+    scr.position.z = 0.0365; ph.add(scr);
+    ph.position.y = 0.95; ph.rotation.set(-0.05, -0.35, 0.06); s.add(ph);
+    const c = standing(coin('melt', 0.26, 0.07), 0.5, 0); c.position.set(0.72, 0.26, 0.35); s.add(c);
+    return { y: 0.92, d: 4.8, el: 0.12 };
+  } },
+  logo: { head: ['Taste', 'the culture'], cap: 'The NFT market for Starknet', build(s) {
+    const l = logo3d(0.22, 1.7); l.position.y = 0.98; l.rotation.set(0.0, -0.42, 0.04); s.add(l);
+    if (TH.name === 'black') l.material = M.light;
+    return { y: 0.95, d: 5.0, el: 0.1 };
+  } },
+  everything: { head: ['Everything Starknet.', 'One app.'], cap: 'NFTs · Memecoins · Spiderwebs · Locks · Names', build(s) {
+    const st = stack(5, 'melt', 0.32, 0.08); st.position.set(-0.95, 0, 0.1); s.add(st);
+    const card = new THREE.Group(); card.add(rbox(0.6, 0.82, 0.03, 0.04, M.body));
+    const art = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.5), new THREE.MeshPhysicalMaterial({ map: tex((() => { const c = canvas(512), x = c.getContext('2d'); x.drawImage(A.col.schizodio, 0, 0, 512, 512); return c; })()), roughness: 0.4 }));
+    art.position.set(0, 0.1, 0.016); card.add(art); card.position.set(-0.25, 0.43, -0.25); card.rotation.set(0, 0.15, -0.06); s.add(card);
+    const body = rbox(0.5, 0.42, 0.2, 0.06, M.body); body.position.set(0.42, 0.21, 0.15); s.add(body);
+    const sh = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.035, 16, 48, Math.PI), M.light); sh.position.set(0.42, 0.42, 0.15); sh.castShadow = true; s.add(sh);
+    const c = standing(coin('strk', 0.28, 0.07), -0.4, 0); c.position.set(1.0, 0.28, -0.05); s.add(c);
+    for (let i = 0; i < 7; i++) { const m = new THREE.Mesh(new THREE.SphereGeometry(0.045 + hash(i) * 0.04, 24, 12), i % 3 ? M.body : M.light); m.position.set(0.2 + hash(i + 1) * 1.1, 0.7 + hash(i + 2) * 0.3, -0.5 + hash(i + 3) * 0.3); m.castShadow = true; s.add(m); }
+    return { y: 0.6, d: 4.8, el: 0.18 };
+  } },
+};
+
+// ───────── one image ─────────
+window.make = async (id, themeName) => {
+  TH = theme(themeName); M = mats();
+  for (const k in faceCache) delete faceCache[k];
+  const def = SCENES[id];
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(TH.bgLin); scene.environment = env; scene.environmentIntensity = TH.name === 'black' ? 0.55 : 0.9;
+  const root = new THREE.Group(); scene.add(root);
+  const view = def.build(root);
+  // floor: catches the shadow only
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.ShadowMaterial({ opacity: TH.shadow, color: TH.name === 'black' ? 0x000000 : 0x003a44 }));
+  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+  const key = new THREE.DirectionalLight(0xffffff, TH.name === 'black' ? 1.6 : 2.2); key.position.set(-2.5, 6, 3.5); key.castShadow = true;
+  key.shadow.mapSize.set(2048, 2048); key.shadow.radius = 14; key.shadow.blurSamples = 25; Object.assign(key.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3, near: 0.5, far: 20 }); key.shadow.bias = -0.0004;
+  scene.add(key);
+  const fill = new THREE.DirectionalLight(0xffffff, 0.5); fill.position.set(3, 2, 4); scene.add(fill);
+  const rim = new THREE.DirectionalLight(TH.rim, TH.name === 'black' ? 2.2 : 0.8); rim.position.set(2, 3, -4); scene.add(rim);
+  if (TH.name === 'black') { const glow = new THREE.PointLight(0x22e4ff, 6, 6); glow.position.set(0, 0.4, 1.6); scene.add(glow); }
+  const cam = new THREE.PerspectiveCamera(24, 1, 0.1, 100);
+  const el = view.el ?? 0.15, tx = view.x || 0; view.d *= 1.6;
+  // the object sits in the middle band (the headline owns the top, the mark the bottom): aim a little above it
+  cam.position.set(tx, view.y + Math.sin(el) * view.d, Math.cos(el) * view.d);
+  cam.lookAt(tx, view.y + 0.12, 0);
+  renderer.render(scene, cam);
+
+  // 2D: headline, mark, caption
+  const out = canvas(S), g = out.getContext('2d');
+  g.drawImage(renderer.domElement, 0, 0);
+  const M9 = S * 0.09;
+  const fit = (text, font, size, max) => { let s = size; g.font = font.replace('$', s); while (g.measureText(text).width > max && s > 10) { s -= 2; g.font = font.replace('$', s); } return s; };
+  g.fillStyle = TH.ink; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+  const lines = def.head, maxW = S - 2 * M9;
+  let size = 74 * U; for (const l of lines) size = Math.min(size, fit(l, '700 $px Unbounded', 74 * U, maxW));
+  g.font = `700 ${size}px Unbounded`; g.letterSpacing = `${-0.02 * size}px`;
+  const lh = size * 1.12, top = 150 * U;
+  lines.forEach((l, i) => g.fillText(l, S / 2, top + i * lh));
+  g.letterSpacing = '0px';
+  // footer: the mark + MELTING FACE, then the caption, as one centred row
+  const fy = S - 92 * U, ms = 34 * U;
+  g.font = `900 ${20 * U}px Unbounded`; const wm = 'MELTING FACE', wmW = g.measureText(wm).width;
+  let cs = fit(def.cap, `400 $px "Space Mono"`, 20 * U, maxW - ms - wmW - 46 * U); g.font = `400 ${cs}px "Space Mono"`; const capW = g.measureText(def.cap).width;
+  const total = ms + 12 * U + wmW + 26 * U + capW; let x = S / 2 - total / 2;
+  g.drawImage(tinted(A.melt, TH.name === 'black' ? CYAN : BLACK, 256), x, fy - ms * 0.78, ms, ms); x += ms + 12 * U;
+  g.textAlign = 'left'; g.font = `900 ${20 * U}px Unbounded`; g.fillStyle = TH.name === 'black' ? CYAN : BLACK; g.fillText(wm, x, fy); x += g.measureText(wm).width + 26 * U;
+  window.__dbg = [wmW, g.measureText(wm).width, g.font];
+  g.font = `400 ${cs}px "Space Mono"`; g.fillStyle = TH.name === 'black' ? 'rgba(255,255,255,.85)' : BLACK; g.fillText(def.cap, x, fy);
+  // dispose
+  scene.traverse((o) => { o.geometry?.dispose?.(); });
+  return out.toDataURL('image/png');
+};
+
+window.init = async () => {
+  for (const [f, w, file] of [['Unbounded', '700', 'unbounded-700'], ['Unbounded', '900', 'unbounded-900'], ['Space Mono', '400', 'spacemono-400']]) { const ff = new FontFace(f, `url(/${file}.woff2)`, { weight: w }); await ff.load(); document.fonts.add(ff); }
+  A.melt = await img('/brand/melt-logo.webp');
+  A.google = await img('/google.png'); A.discord = await img('/discord.svg');
+  A.loops = await (await fetch('/logo-loops.json')).json();
+  A.tok = {}; for (const n of ['strk', 'eth', 'usdc', 'usdt', 'wbtc']) A.tok[n] = await img(`/tok/${n}.png`); A.tok.schizodio = await img('/brand/schizodio-logo.png');
+  A.col = {}; A.colName = { beasts: 'Beasts', bloberts: 'Bloberts', schizodio: 'Schizodio', 'ducks-frens': 'Ducks Frens', 'shielded-cat': 'Shielded Cat' };
+  for (const n of Object.keys(A.colName)) A.col[n] = await img(`/brand/collections/${n}-logo.webp`);
+  return Object.keys(SCENES);
+};
+window.ready = true;
+</script>
+</body>
+</html>
