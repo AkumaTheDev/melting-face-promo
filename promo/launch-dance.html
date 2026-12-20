@@ -1,0 +1,566 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}#gl{position:absolute;left:-99999px}</style>
+<script type="importmap">{ "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/", "@pixiv/three-vrm": "/vrm/three-vrm.module.js" } }</script>
+</head>
+<body>
+<script type="module">
+// The MELTING FACE dance advert (DEMO=launch6), upright 9:16, one exact frame per call (render.mjs, 60 fps):
+//   a dark green stage, a VRM character (Axe Arcade's, from axeassets.schizod.io) waiting with the phone →
+//   the beat drops and it dances, the phone in its right hand showing the live market (record.mjs's
+//   launch tour) → it holds the phone out, the screen flares and it is sucked into the phone as a
+//   stream of particles → the camera dives into the screen → the MELTING FACE end card.
+// ?theme= picks the character file (SchizoAxe by default). The dance is made here (no motion files):
+// every bone is a function of the beat (128 BPM, the kinetic soundtrack in audio.mjs).
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+
+const W = innerWidth, H = innerHeight, U = W / 1080;
+const Q = new URLSearchParams(location.search);
+const MODEL = (Q.get('theme') && Q.get('theme') !== 'purple') ? Q.get('theme') : 'SchizoAxe';
+const HIDE = (Q.get('hide') || '').split(',');
+const MODEL_URL = /^https?:|^\//.test(MODEL) ? MODEL : `https://axeassets.schizod.io/assets/characters/${encodeURIComponent(MODEL)}.vrm`;
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const lerp = (a, b, k) => a + (b - a) * k;
+const ss = (a, b, x) => { const k = clamp((x - a) / (b - a)); return k * k * (3 - 2 * k); };
+const eOut = (k) => 1 - (1 - clamp(k)) ** 3;
+const eInOut = (k) => { k = clamp(k); return k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2; };
+const eBack = (k) => { k = clamp(k); const c = 1.7; return 1 + (c + 1) * (k - 1) ** 3 + c * (k - 1) ** 2; };
+const hash = (n) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+const pulse = (t, at, decay = 6) => (t < at ? 0 : Math.exp(-(t - at) * decay));
+const img = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error(src)); i.src = src; });
+const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+const GREEN = '#2fd27a', MINT = '#9dffc9', BLACK = '#050806', DISPLAY = 'Unbounded, sans-serif';
+
+// ───────────────────────── renderer, post ─────────────────────────
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.domElement.id = 'gl';
+renderer.setPixelRatio(1); renderer.setSize(W, H);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NoToneMapping;
+document.body.append(renderer.domElement);
+const out = canvas(W, H); document.body.append(out);
+const g = out.getContext('2d');
+// Every line of type keeps 9% of the width clear on both sides: a line that would run closer shrinks.
+{
+  const MARGIN = 0.09, draw = g.fillText.bind(g);
+  g.fillText = (text, x, y, ...rest) => {
+    const m = g.getTransform(), sx = Math.hypot(m.a, m.b) || 1, dx = m.a * x + m.c * y + m.e, Wd = g.canvas.width, M = Wd * MARGIN;
+    const room = (g.textAlign === 'center' ? 2 * Math.min(dx - M, Wd - M - dx) : g.textAlign === 'right' || g.textAlign === 'end' ? dx - M : Wd - M - dx) / sx;
+    const w = g.measureText(text).width;
+    if (!(room > 0) || w <= room) return draw(text, x, y, ...rest);
+    const k = room / w, font = g.font, ls = g.letterSpacing;
+    g.font = font.replace(/([\d.]+)px/, (_, n) => `${n * k}px`);
+    g.letterSpacing = `${(parseFloat(ls) || 0) * k}px`;
+    draw(text, x, y, ...rest);
+    g.font = font; g.letterSpacing = ls;
+  };
+}
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(BLACK);
+scene.fog = new THREE.Fog(0x050806, 7, 16);
+const camera = new THREE.PerspectiveCamera(30, W / H, 0.02, 60);
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, samples: 4 }));
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(W, H), 0.4, 0.45, 0.93);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+// ───────────────────────── the stage ─────────────────────────
+const hemi = new THREE.HemisphereLight(0xcfffe6, 0x0a1a12, 1.1); scene.add(hemi);
+const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(1.5, 3, 4); scene.add(key);
+const rimL = new THREE.PointLight(0x2fd27a, 9, 7); rimL.position.set(-1.8, 1.8, -1.2); scene.add(rimL);
+const rimR = new THREE.PointLight(0x9dffc9, 6, 7); rimR.position.set(1.8, 1.2, -1.0); scene.add(rimR);
+const phoneLight = new THREE.PointLight(0x9dffc9, 0, 2.5); scene.add(phoneLight);
+
+function radialTex(stops, size = 512) {
+  const c = canvas(size, size), x = c.getContext('2d'), gr = x.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  for (const [o, col] of stops) gr.addColorStop(o, col);
+  x.fillStyle = gr; x.fillRect(0, 0, size, size);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+// floor: a dark disc with a soft green pool of light, fine rings and a grid that fade out
+const floorC = canvas(2048, 2048), fg = floorC.getContext('2d');
+{
+  const gr = fg.createRadialGradient(1024, 1024, 0, 1024, 1024, 1024);
+  gr.addColorStop(0, '#123a26'); gr.addColorStop(0.25, '#0a1f15'); gr.addColorStop(0.7, '#050b08'); gr.addColorStop(1, '#050806');
+  fg.fillStyle = gr; fg.fillRect(0, 0, 2048, 2048);
+  fg.strokeStyle = 'rgba(80,240,160,.10)'; fg.lineWidth = 2;
+  for (let i = -1024; i <= 1024; i += 96) { fg.beginPath(); fg.moveTo(1024 + i, 0); fg.lineTo(1024 + i, 2048); fg.stroke(); fg.beginPath(); fg.moveTo(0, 1024 + i); fg.lineTo(2048, 1024 + i); fg.stroke(); }
+  const fade = fg.createRadialGradient(1024, 1024, 300, 1024, 1024, 1024); fade.addColorStop(0, 'rgba(5,8,6,0)'); fade.addColorStop(1, 'rgba(5,8,6,1)');
+  fg.fillStyle = fade; fg.fillRect(0, 0, 2048, 2048);
+}
+const floorTex = new THREE.CanvasTexture(floorC); floorTex.colorSpace = THREE.SRGBColorSpace; floorTex.anisotropy = 8;
+const floor = new THREE.Mesh(new THREE.CircleGeometry(7, 96), new THREE.MeshBasicMaterial({ map: floorTex }));
+floor.rotation.x = -Math.PI / 2; scene.add(floor);
+// rings of light on the floor: one pulses out on every kick
+const ringTex = radialTex([[0, 'rgba(0,0,0,0)'], [0.82, 'rgba(0,0,0,0)'], [0.93, 'rgba(120,255,190,1)'], [1, 'rgba(0,0,0,0)']]);
+const rings = [0, 1, 2, 3].map(() => { const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: ringTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.position.y = 0.004; scene.add(m); return m; });
+const pool = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 3.2), new THREE.MeshBasicMaterial({ map: radialTex([[0, 'rgba(90,255,170,.55)'], [0.5, 'rgba(47,210,122,.14)'], [1, 'rgba(0,0,0,0)']]), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+pool.rotation.x = -Math.PI / 2; pool.position.y = 0.003; scene.add(pool);
+const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1), new THREE.MeshBasicMaterial({ map: radialTex([[0, 'rgba(0,0,0,.75)'], [0.6, 'rgba(0,0,0,.3)'], [1, 'rgba(0,0,0,0)']]), transparent: true, depthWrite: false }));
+shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.006; scene.add(shadow);
+// light beams from above that swing on the beat
+const beamMat = new THREE.ShaderMaterial({
+  uniforms: { a: { value: 0.3 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+  fragmentShader: 'uniform float a; varying vec2 vUv; void main(){ float e = pow(1. - abs(vUv.x - .5) * 2., 2.); float f = pow(vUv.y, 1.6); gl_FragColor = vec4(vec3(.35,1.,.65) * e * f * a, 1.); }',
+});
+const beams = [-1.6, -0.6, 0.6, 1.6].map((x, i) => { const m = new THREE.Mesh(new THREE.ConeGeometry(0.55, 6, 32, 1, true), beamMat.clone()); m.geometry.translate(0, -3, 0); m.geometry.rotateX(Math.PI); m.position.set(x, 5.6, -1.4 - (i % 2) * 0.6); scene.add(m); return m; });
+for (const b of beams) { const uv = b.geometry.attributes.uv; const p = b.geometry.attributes.position; for (let i = 0; i < p.count; i++) uv.setY(i, 1 - clamp(p.getY(i) / 6)); }
+// dust drifting through the light
+const DUST = 900, dustGeo = new THREE.BufferGeometry(), dustP = new Float32Array(DUST * 3);
+for (let i = 0; i < DUST; i++) { dustP[i * 3] = (hash(i) - 0.5) * 8; dustP[i * 3 + 1] = hash(i + 0.3) * 4.5; dustP[i * 3 + 2] = -3.5 + hash(i + 0.7) * 5; }
+dustGeo.setAttribute('position', new THREE.BufferAttribute(dustP, 3));
+const dustMat = new THREE.PointsMaterial({ color: 0x9dffc9, size: 0.012, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false });
+const dust = new THREE.Points(dustGeo, dustMat); scene.add(dust);
+
+// ───────────────────────── the phone (scaled up a little: a prop, it has to read on screen) ─────────────────────────
+const PS = 1.6, PW = 0.0716 * PS, PH = 0.1476 * PS, PD = 0.0082 * PS, SWd = PW * 0.93, SHd = PH * 0.955;
+const phone = new THREE.Group(); scene.add(phone);
+const titanium = new THREE.MeshStandardMaterial({ color: 0x9aa09c, metalness: 0.9, roughness: 0.32 });
+phone.add(new THREE.Mesh(new RoundedBoxGeometry(PW, PH, PD, 4, 0.009 * PS), titanium));
+const glass = new THREE.Mesh(new RoundedBoxGeometry(PW * 0.985, PH * 0.99, 0.001, 2, 0.0085 * PS), new THREE.MeshStandardMaterial({ color: 0x010202, roughness: 0.1, metalness: 0.2 }));
+glass.position.z = PD / 2; phone.add(glass);
+const SCR_W = 780, SCR_H = 1688, STATUS = Math.round(SCR_H * 0.052);
+const scr = canvas(SCR_W, SCR_H), sg = scr.getContext('2d');
+const screenTex = new THREE.CanvasTexture(scr); screenTex.colorSpace = THREE.SRGBColorSpace; screenTex.generateMipmaps = false; screenTex.minFilter = THREE.LinearFilter; screenTex.anisotropy = 8;
+const screenMat = new THREE.MeshBasicMaterial({ map: screenTex, toneMapped: false, color: 0xffffff });
+const screenMesh = new THREE.Mesh(new THREE.PlaneGeometry(SWd, SHd), screenMat); screenMesh.position.z = PD / 2 + 0.0012; phone.add(screenMesh);
+// the flare over the glass while it pulls the character in
+const flareMat = new THREE.MeshBasicMaterial({ map: radialTex([[0, 'rgba(230,255,240,1)'], [0.3, 'rgba(120,255,190,.75)'], [1, 'rgba(0,0,0,0)']]), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+const flare = new THREE.Mesh(new THREE.PlaneGeometry(PH * 2.2, PH * 2.2), flareMat); flare.position.z = PD / 2 + 0.004; phone.add(flare);
+let backLogo;
+
+const shot = new Image(); let shotSrc = '', lastKey = '';
+async function paintScreen(ri) {
+  const src = `/src/${String(ri + 1).padStart(5, '0')}.jpg`;
+  if (src === lastKey) return; lastKey = src;
+  if (src !== shotSrc) { shot.src = src; try { await shot.decode(); } catch { return; } shotSrc = src; }
+  sg.drawImage(shot, 0, STATUS, SCR_W, SCR_H - STATUS);
+  const px = sg.getImageData(6, STATUS + 2, 1, 1).data;
+  sg.fillStyle = `rgb(${px[0]},${px[1]},${px[2]})`; sg.fillRect(0, 0, SCR_W, STATUS);
+  const ink = px[0] + px[1] + px[2] > 380 ? '#000' : '#fff';
+  sg.fillStyle = ink; sg.font = `600 ${SCR_W * 0.04}px sans-serif`; sg.textAlign = 'center'; sg.textBaseline = 'middle'; sg.fillText('9:41', SCR_W * 0.16, STATUS * 0.55);
+  sg.fillStyle = '#000'; sg.beginPath(); sg.roundRect(SCR_W / 2 - SCR_W * 0.16, STATUS * 0.18, SCR_W * 0.32, STATUS * 0.62, STATUS * 0.31); sg.fill();
+  screenTex.needsUpdate = true;
+}
+
+// ───────────────────────── the character ─────────────────────────
+let V0 = false, vrm, hum, rest = {}, hipsRest = new THREE.Vector3(), modelScale = 1, footY = 0;
+const BONES = ['hips', 'spine', 'chest', 'upperChest', 'neck', 'head', 'leftShoulder', 'rightShoulder', 'leftUpperArm', 'rightUpperArm', 'leftLowerArm', 'rightLowerArm', 'leftHand', 'rightHand',
+  'leftUpperLeg', 'rightUpperLeg', 'leftLowerLeg', 'rightLowerLeg', 'leftFoot', 'rightFoot'];
+const FINGERS = ['Thumb', 'Index', 'Middle', 'Ring', 'Little'];
+const node = (n) => hum.getNormalizedBoneNode(n);
+
+// A pose: bone → [x, y, z] Euler (normalized VRM space: the character faces +Z, its left is +X), plus
+// hips offset (metres) and yaw of the whole body. Poses are blended linearly.
+const P0 = () => ({ b: {}, hip: [0, 0, 0], yaw: 0 });
+const set = (p, n, x = 0, y = 0, z = 0) => { p.b[n] = [x, y, z]; return p; };
+function blend(a, b, k) {
+  const p = P0();
+  for (const n of new Set([...Object.keys(a.b), ...Object.keys(b.b)])) { const u = a.b[n] || [0, 0, 0], v = b.b[n] || [0, 0, 0]; p.b[n] = [lerp(u[0], v[0], k), lerp(u[1], v[1], k), lerp(u[2], v[2], k)]; }
+  p.hip = a.hip.map((v, i) => lerp(v, b.hip[i], k)); p.yaw = lerp(a.yaw, b.yaw, k);
+  return p;
+}
+// the right arm holds the phone up in front of the chest, screen out
+function holdPhone(p, bob = 0, sway = 0) {
+  set(p, 'rightShoulder', 0, 0, 0.05);
+  set(p, 'rightUpperArm', 0.0, 0.55 + sway * 0.12, 0.65 - bob * 0.12);
+  set(p, 'rightLowerArm', 0, 1.05 + bob * 0.15, 0);
+  set(p, 'rightHand', 0, 0, -0.2 + sway * 0.08);
+  return p;
+}
+function legs(p, dip, liftL = 0, liftR = 0) {
+  const d = dip;
+  set(p, 'leftUpperLeg', -0.32 * d - 0.55 * liftL, 0, 0.04);
+  set(p, 'rightUpperLeg', -0.32 * d - 0.55 * liftR, 0, -0.04);
+  set(p, 'leftLowerLeg', 0.62 * d + 0.95 * liftL, 0, 0);
+  set(p, 'rightLowerLeg', 0.62 * d + 0.95 * liftR, 0, 0);
+  set(p, 'leftFoot', -0.3 * d - 0.2 * liftL, 0, 0);
+  set(p, 'rightFoot', -0.3 * d - 0.2 * liftR, 0, 0);
+  p.hip[1] -= 0.075 * d;
+  return p;
+}
+const relaxedLeft = (p) => { set(p, 'leftUpperArm', 0.05, -0.1, -1.2); set(p, 'leftLowerArm', 0, -0.25, 0); return p; };
+
+// Waiting: head down, weight on one leg, a slow breath.
+function idle(t) {
+  const br = Math.sin(t * 2.2) * 0.5 + 0.5, p = P0();
+  set(p, 'spine', 0.04 + br * 0.015, 0, 0.02); set(p, 'chest', 0.02, 0, 0); set(p, 'neck', 0.2, 0, 0); set(p, 'head', 0.25, -0.1, 0);
+  relaxedLeft(p); holdPhone(p, br * 0.3, 0);
+  legs(p, 0.12); set(p, 'leftUpperLeg', -0.05, 0, 0.08); p.hip[0] = -0.02;
+  return p;
+}
+// Move A: the groove. A bounce on every beat, a step side to side, the free fist pumping on the offbeat.
+function groove(b) {
+  const p = P0(), dip = 0.5 + 0.5 * Math.cos(Math.PI * 2 * b), side = Math.sin(Math.PI * b), pump = Math.max(0, Math.sin(Math.PI * 2 * (b - 0.25)));
+  p.hip[0] = 0.12 * side; p.yaw = 0.25 * Math.sin(Math.PI * b * 0.5);
+  set(p, 'hips', 0, 0, 0.16 * side);
+  set(p, 'spine', 0.08 + 0.08 * dip, 0, -0.14 * side); set(p, 'chest', 0.06 * dip, 0.1 * side, -0.08 * side);
+  set(p, 'neck', 0.05, 0, 0); set(p, 'head', -0.1 + 0.22 * dip, 0.1 * side, 0.06 * side);
+  set(p, 'leftShoulder', 0, 0, -0.1 * pump);
+  set(p, 'leftUpperArm', 0.1, -0.35, lerp(-0.7, 1.15, pump)); set(p, 'leftLowerArm', 0, lerp(-1.7, -0.3, pump), 0); set(p, 'leftHand', 0, 0, 0.2);
+  holdPhone(p, dip, side);
+  legs(p, 0.35 + 0.6 * dip, Math.max(0, -side) * 0.5, Math.max(0, side) * 0.5);
+  return p;
+}
+// Move B: shoulder rock and a wave over the head, the body twisting to each side.
+function rock(b) {
+  const p = P0(), dip = 0.5 + 0.5 * Math.cos(Math.PI * 2 * b), tw = Math.sin(Math.PI * b * 0.5), wave = Math.sin(Math.PI * 2 * b);
+  p.yaw = 0.35 * tw; p.hip[0] = 0.05 * Math.sin(Math.PI * b);
+  set(p, 'hips', 0, 0.12 * tw, 0.06 * Math.sin(Math.PI * b));
+  set(p, 'spine', 0.03, -0.15 * tw, 0.05 * wave); set(p, 'chest', -0.05 + 0.06 * dip, -0.12 * tw, 0.06 * wave);
+  set(p, 'leftShoulder', 0, 0, 0.12 + 0.08 * wave); set(p, 'rightShoulder', 0, 0, -0.06 * wave);
+  set(p, 'head', 0.08 * dip, 0.15 * tw, -0.08 * wave);
+  set(p, 'leftUpperArm', 0, -0.2, 1.0 + 0.25 * wave); set(p, 'leftLowerArm', 0, -0.4 - 0.35 * wave, 0.2 * wave); set(p, 'leftHand', 0, 0, 0.3 * wave);
+  holdPhone(p, dip, tw);
+  legs(p, 0.3 + 0.55 * dip, Math.max(0, Math.sin(Math.PI * b)) * 0.25, Math.max(0, -Math.sin(Math.PI * b)) * 0.25);
+  return p;
+}
+// Move C: a full spin over two beats, then the bounce again, then the phone goes up for the finish.
+function spin(b) {
+  const p = groove(b), k = eInOut(clamp(b / 2));
+  p.yaw = (k < 1 ? Math.PI * 2 * k : 0) + (b > 2 ? 0.18 * Math.sin(Math.PI * (b - 2) * 0.5) : 0);
+  const air = Math.sin(Math.PI * clamp(b / 2));
+  set(p, 'leftUpperArm', 0, -0.2, lerp(-0.9, 0.2, air)); set(p, 'leftLowerArm', 0, -0.6, 0);
+  if (b < 2) { legs(p, 0.25, 0, air * 0.45); }
+  return p;
+}
+// Holding the phone out at the camera, arm straight: the screen starts to pull.
+function reach(t) {
+  const p = P0(), s = Math.sin(t * 30) * 0.02;
+  set(p, 'spine', 0.1, 0, 0); set(p, 'chest', 0.08, 0, 0); set(p, 'head', -0.05, 0, 0);
+  set(p, 'rightShoulder', 0, 0.15, 0); set(p, 'rightUpperArm', -0.05, 1.35, 0.25 + s); set(p, 'rightLowerArm', 0, 0.25, 0); set(p, 'rightHand', 0, 0.1, 0);
+  set(p, 'leftUpperArm', 0.3, -0.6, -0.5 + s); set(p, 'leftLowerArm', 0, -1.2, 0);
+  legs(p, 0.4); set(p, 'rightUpperLeg', -0.5, 0, -0.04); set(p, 'rightLowerLeg', 0.5, 0, 0); p.hip[2] = 0.08;
+  return p;
+}
+
+function applyPose(p) {
+  // VRM 0.x models face -Z in their own space: the pose is mirrored round Y for them (x and z flip)
+  const fx = V0 ? -1 : 1;
+  for (const n of BONES) { const o = node(n); if (!o) continue; const v = p.b[n] || [0, 0, 0]; o.rotation.set(fx * v[0], v[1], fx * v[2]); }
+  // the right hand curls round the phone, the left one is a loose fist
+  for (const f of FINGERS) for (const [side, sgn, curl] of [['right', 1, 1.05], ['left', -1, 0.9]]) for (const j of ['Proximal', 'Intermediate', 'Distal']) {
+    const o = node(`${side}${f}${j}`); if (!o) continue;
+    if (f === 'Thumb') o.rotation.set(0, sgn * -0.5, fx * sgn * 0.2); else o.rotation.set(0, 0, fx * sgn * curl);
+  }
+  const h = node('hips'); h.position.set(hipsRest.x + fx * p.hip[0] / modelScale, hipsRest.y + p.hip[1] / modelScale, hipsRest.z + fx * p.hip[2] / modelScale);
+  vrm.scene.rotation.y = p.yaw + (V0 ? Math.PI : 0);
+  vrm.update(0);
+  vrm.scene.updateMatrixWorld(true);
+}
+
+// ───────────────────────── timeline ─────────────────────────
+const BPM = 128, BEAT = 60 / BPM;
+const T = { fps: 60 };
+function poseAt(t) {
+  if (t < T.land) return idle(t);
+  const b = (t - T.land) / BEAT;
+  if (t >= T.suck) return blend(spin(b - 16), reach(t), eInOut((t - T.suck) / 0.45));
+  const parts = [[0, groove], [8, rock], [16, (x) => spin(x - 16)]];
+  let p = null;
+  for (let i = 0; i < parts.length; i++) {
+    const [b0, f] = parts[i], b1 = parts[i + 1]?.[0] ?? 1e9;
+    if (b >= b0 && b < b1) {
+      p = f(b);
+      if (i > 0 && b < b0 + 0.5) p = blend(parts[i - 1][1](b), p, eInOut((b - b0) / 0.5));
+    }
+  }
+  if (b < 0.4) p = blend(idle(t), p, eInOut(b / 0.4));
+  return p;
+}
+
+// ───────────────────────── particles: the character, sucked into the phone ─────────────────────────
+let parts = null;
+const partMat = new THREE.ShaderMaterial({
+  uniforms: { px: { value: H / 2 / Math.tan(THREE.MathUtils.degToRad(15)) } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  vertexShader: `attribute vec3 col; attribute float sz; varying vec3 vC; varying float vA; uniform float px;
+    void main(){ vec4 mv = modelViewMatrix * vec4(position,1.); gl_Position = projectionMatrix * mv; gl_PointSize = clamp(sz * px / -mv.z, 1.5, px * .02); vC = col; vA = clamp(sz * 400., 0., 1.); }`,
+  fragmentShader: `varying vec3 vC; varying float vA; void main(){ vec2 d = gl_PointCoord - .5; float r = dot(d,d); if (r > .25) discard; gl_FragColor = vec4(vC * (1. - r * 3.) * vA * .55, 1.); }`,
+});
+const partGeo = new THREE.BufferGeometry(), partObj = new THREE.Points(partGeo, partMat); partObj.frustumCulled = false; partObj.visible = false; scene.add(partObj);
+// Sample the skinned meshes at the moment of the swap (the pose at T.swap), with each vertex's texture colour.
+function sampleCharacter() {
+  applyPose(poseAt(T.swap));
+  const pts = [], cols = [], v = new THREE.Vector3();
+  const meshes = []; vrm.scene.traverse((o) => { if (o.isMesh && o.visible && o.geometry?.attributes?.position) meshes.push(o); });
+  const total = meshes.reduce((a, m) => a + m.geometry.attributes.position.count, 0), want = 26000, step = Math.max(1, total / want);
+  const texCache = new Map();
+  const texData = (tex) => {
+    if (!tex?.image) return null;
+    if (texCache.has(tex)) return texCache.get(tex);
+    let d = null;
+    try { const im = tex.image, w = Math.min(512, im.width), h = Math.min(512, im.height), c = canvas(w, h), x = c.getContext('2d'); x.drawImage(im, 0, 0, w, h); d = { w, h, px: x.getImageData(0, 0, w, h).data, flip: tex.flipY }; } catch { d = null; }
+    texCache.set(tex, d); return d;
+  };
+  let acc = 0;
+  for (const m of meshes) {
+    const pos = m.geometry.attributes.position, uv = m.geometry.attributes.uv, mats = Array.isArray(m.material) ? m.material : [m.material];
+    const groups = m.geometry.groups?.length ? m.geometry.groups : null, index = m.geometry.index;
+    // vertex → material (by the first face that uses it)
+    let vMat = null;
+    if (groups && index) { vMat = new Uint8Array(pos.count); for (const gr of groups) for (let i = gr.start; i < gr.start + gr.count; i++) vMat[index.getX(i)] = gr.materialIndex; }
+    for (let i = 0; i < pos.count; i++) {
+      acc += 1; if (acc < step) continue; acc -= step;
+      m.getVertexPosition(i, v); m.localToWorld(v);
+      const mat = mats[vMat ? vMat[i] : 0] || mats[0];
+      let r = 0.6, gg = 1, bb = 0.78;
+      const td = texData(mat?.map), base = mat?.color;
+      if (td && uv) { let u = uv.getX(i) % 1, w = uv.getY(i) % 1; if (u < 0) u += 1; if (w < 0) w += 1; const x = Math.floor(u * (td.w - 1)), y = Math.floor((td.flip ? 1 - w : w) * (td.h - 1)), k = (y * td.w + x) * 4; r = td.px[k] / 255; gg = td.px[k + 1] / 255; bb = td.px[k + 2] / 255; }
+      if (base) { r *= base.r; gg *= base.g; bb *= base.b; }
+      pts.push(v.x, v.y, v.z); cols.push(r, gg, bb);
+    }
+  }
+  const n = pts.length / 3, p0 = new Float32Array(pts), c0 = new Float32Array(cols), sz = new Float32Array(n), delay = new Float32Array(n), spinDir = new Float32Array(n);
+  // the far parts (the feet) go last; the arm holding the phone goes first
+  const ph = handPhone(camState(T.swap).eye);
+  let maxD = 0; const dist = new Float32Array(n);
+  for (let i = 0; i < n; i++) { dist[i] = Math.hypot(p0[i * 3] - ph.x, p0[i * 3 + 1] - ph.y, p0[i * 3 + 2] - ph.z); maxD = Math.max(maxD, dist[i]); }
+  for (let i = 0; i < n; i++) { delay[i] = (dist[i] / maxD) * 0.85 + hash(i * 1.37) * 0.18; sz[i] = 0.006 + hash(i * 3.1) * 0.006; spinDir[i] = hash(i * 7.7) > 0.5 ? 1 : -1; }
+  partGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+  partGeo.setAttribute('col', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+  partGeo.setAttribute('sz', new THREE.BufferAttribute(new Float32Array(n), 1));
+  parts = { n, p0, c0, sz, delay, spinDir, ph: ph.clone() };
+}
+function drawParticles(t) {
+  const k0 = t - T.swap, { n, p0, c0, sz, delay, spinDir, ph } = parts;
+  const P = partGeo.attributes.position.array, C = partGeo.attributes.col.array, S = partGeo.attributes.sz.array;
+  for (let i = 0; i < n; i++) {
+    const k = clamp((k0 - delay[i]) / 0.7), e = k * k * (3 - 2 * k) ** 1, j = i * 3;
+    // a little burst outwards first, then the spiral in
+    const dx = p0[j] - ph.x, dy = p0[j + 1] - ph.y, dz = p0[j + 2] - ph.z;
+    const loose = ss(0, 0.25, k0 - delay[i] * 0.4) * (1 - e) * 0.06;
+    const a = e * e * Math.PI * 3 * spinDir[i], ca = Math.cos(a), sa = Math.sin(a), sc = (1 - e) * (1 - e * 0.15);
+    const rx = (dx * ca - dz * sa) * sc, rz = (dx * sa + dz * ca) * sc, ry = dy * sc * (1 - e * 0.3);
+    P[j] = ph.x + rx + (hash(i) - 0.5) * loose; P[j + 1] = ph.y + ry + (hash(i + 1) - 0.5) * loose; P[j + 2] = ph.z + rz + (hash(i + 2) - 0.5) * loose;
+    const glow = ss(0, 0.6, k) * 1.4;
+    C[j] = lerp(c0[j], 0.55, glow * 0.6) + 0.15 * glow; C[j + 1] = lerp(c0[j + 1], 1, glow * 0.6) + 0.25 * glow; C[j + 2] = lerp(c0[j + 2], 0.75, glow * 0.6) + 0.15 * glow;
+    S[i] = k >= 1 ? 0 : sz[i] * (1 - e * 0.7);
+  }
+  partGeo.attributes.position.needsUpdate = partGeo.attributes.col.needsUpdate = partGeo.attributes.sz.needsUpdate = true;
+}
+
+// ───────────────────────── the phone's place each frame ─────────────────────────
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _s = new THREE.Vector3();
+// in the palm: most of the way from the wrist to the knuckles, nudged towards the camera so the fingers wrap its edges
+function handPhone(eye) {
+  const w = hum.getRawBoneNode('rightHand').getWorldPosition(new THREE.Vector3());
+  const k = (hum.getRawBoneNode('rightMiddleProximal') || hum.getRawBoneNode('rightHand')).getWorldPosition(new THREE.Vector3());
+  const pos = w.lerp(k, 0.8);
+  if (eye) pos.add(eye.clone().sub(pos).normalize().multiplyScalar(0.035));
+  return pos;
+}
+// Where the phone is at time t (the pose must already be applied for t < T.swap)
+function orientPhone(pos, cam, t) {
+  // screen towards the camera, tilted with the dance
+  const m = new THREE.Matrix4().lookAt(cam, pos, new THREE.Vector3(0, 1, 0));
+  const q = new THREE.Quaternion().setFromRotationMatrix(m);
+  const b = (t - T.land) / BEAT, wob = t > T.land && t < T.suck ? 1 : 0.3;
+  q.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0.12 * Math.sin(Math.PI * b) * wob - 0.08, 0.25 * Math.sin(Math.PI * b * 0.5) * wob, 0.1 * Math.sin(Math.PI * b) * wob)));
+  return q;
+}
+
+// ───────────────────────── the camera ─────────────────────────
+// Shots: [time, eye (orbit angle, height, distance), target height]; glides between them.
+function camState(t) {
+  const b = (t - T.land) / BEAT, H0 = T.height;
+  // close shots lean towards the phone side (the character's right: -X)
+  const shot = (ang, h, d, th) => ({ eye: new THREE.Vector3(Math.sin(ang) * d - (d < 3 ? 0.12 : 0), h, Math.cos(ang) * d), tgt: new THREE.Vector3(d < 3 ? -0.14 : 0, th, 0) });
+  const keys = [
+    [0, shot(-0.25, H0 * 0.4, 5.2, H0 * 0.66)],
+    [T.land - 0.2, shot(-0.15, H0 * 0.45, 4.8, H0 * 0.64)],
+    [T.land + 8 * BEAT - 0.3, shot(0.35, H0 * 0.55, 4.0, H0 * 0.52)],
+    [T.land + 8 * BEAT + 0.25, shot(0.3, H0 * 0.6, 2.6, H0 * 0.55)], // medium: the phone and the face
+    [T.land + 16 * BEAT - 0.3, shot(-0.05, H0 * 0.6, 2.4, H0 * 0.55)],
+    [T.land + 16 * BEAT + 0.3, shot(-0.4, H0 * 0.3, 4.4, H0 * 0.5)], // wide and low for the spin
+    [T.suck, shot(0.1, H0 * 0.55, 3.6, H0 * 0.55)],
+    [T.suck + 0.6, shot(0.05, H0 * 0.6, 3.3, H0 * 0.5)],
+  ];
+  let i = 0; while (i + 1 < keys.length && t >= keys[i + 1][0]) i++;
+  const [t0, a] = keys[i], [t1, c] = keys[Math.min(i + 1, keys.length - 1)];
+  const k = t1 > t0 ? eInOut((t - t0) / (t1 - t0)) : 0;
+  // cuts: the hard ones (on a bar line) don't glide
+  const hard = (i === 3 || i === 5);
+  const kk = hard ? 0 : k;
+  const eye = (hard ? a.eye.clone() : a.eye.clone().lerp(c.eye, kk));
+  const tgt = (hard ? a.tgt.clone() : a.tgt.clone().lerp(c.tgt, kk));
+  if (hard) { const drift = clamp((t - t0) / (t1 - t0)); eye.lerp(c.eye, drift * 0.5); tgt.lerp(c.tgt, drift * 0.5); }
+  // a small kick on every beat
+  if (t > T.land && t < T.suck) eye.y += 0.012 * pulse(b % 1, 0, 8) * H0;
+  return { eye, tgt };
+}
+
+// ───────────────────────── init ─────────────────────────
+let L = null; const A = {};
+window.init = async (log) => {
+  L = log;
+  for (const w of ['700', '900']) { const f = new FontFace('Unbounded', `url(/assets/unbounded-${w}.woff2)`, { weight: w }); await f.load(); document.fonts.add(f); }
+  A.melt = await img('/assets/melt-logo.webp');
+  const gltf = await new GLTFLoader().register((p) => new VRMLoaderPlugin(p)).loadAsync(MODEL_URL);
+  vrm = gltf.userData.vrm; hum = vrm.humanoid;
+  VRMUtils.removeUnnecessaryVertices(gltf.scene);
+  V0 = vrm.meta?.metaVersion === '0';
+  vrm.scene.traverse((o) => { o.frustumCulled = false; });
+  scene.add(vrm.scene);
+  vrm.update(0); vrm.scene.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(vrm.scene), h = box.max.y - box.min.y;
+  modelScale = 1.7 / h; vrm.scene.scale.setScalar(modelScale); vrm.scene.position.y = -box.min.y * modelScale;
+  T.height = 1.7;
+  hipsRest.copy(node('hips').position);
+  // the back of the phone: the MELTING FACE mark
+  { const c = canvas(256, 256), x = c.getContext('2d'); x.drawImage(A.melt, 28, 28, 200, 200); x.globalCompositeOperation = 'source-in'; x.fillStyle = '#d7e2db'; x.fillRect(0, 0, 256, 256);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    backLogo = new THREE.Mesh(new THREE.PlaneGeometry(PW * 0.55, PW * 0.55), new THREE.MeshStandardMaterial({ map: t, transparent: true, metalness: 0.7, roughness: 0.3 }));
+    backLogo.rotation.y = Math.PI; backLogo.position.z = -PD / 2 - 0.0006; phone.add(backLogo); }
+  // timeline: the beat drops at 1.1 s, 24 beats of dance, the pull (2.9 s), the end card (3.8 s): ~19 s
+  const FPS = log.fps; T.fps = FPS;
+  T.land = 1.1; T.suck = T.land + 24 * BEAT; T.swap = T.suck + 0.55; T.dive = T.swap + 1.45; T.outro = T.dive + 0.85; T.total = T.outro + 3.8;
+  T.recFrames = log.frames;
+  sampleCharacter();
+  return { total: T.total, frames: Math.round(T.total * FPS) };
+};
+// the soundtrack's cue sheet (audio.mjs, kinetic: 128 BPM from the drop)
+window.events = () => ({
+  style: 'kinetic', total: T.total, rise: T.land - 0.4, land: T.land, bb: null, outro: T.outro, google: null, account: null,
+  scenes: [T.land + 8 * BEAT, T.land + 16 * BEAT, T.dive], slams: [T.swap], taps: [], swipes: [], coinHits: [],
+});
+
+// ───────────────────────── one frame ─────────────────────────
+window.draw = async (i) => {
+  const t = i / T.fps;
+  const ri = Math.max(0, Math.min(T.recFrames - 1, Math.floor((t - T.land + 0.3) * T.fps)));
+  await paintScreen(ri);
+  const b = (t - T.land) / BEAT, onBeat = t > T.land && t < T.outro ? pulse(((b % 1) + 1) % 1, 0, 7) : 0;
+
+  // character + camera
+  const cam = camState(t);
+  let eye = cam.eye, tgt = cam.tgt;
+  const swapped = t >= T.swap;
+  if (!swapped) applyPose(poseAt(t));
+  vrm.scene.visible = !swapped;
+  // phone
+  let ppos, pq;
+  if (!swapped) { ppos = handPhone(eye); pq = orientPhone(ppos, eye, t); }
+  else {
+    const k = t - T.swap;
+    ppos = parts.ph.clone(); ppos.y += 0.04 * ss(0, 1.2, k) + 0.006 * Math.sin(k * 9);
+    pq = orientPhone(ppos, eye, t);
+  }
+  // the dive: the camera flies into the screen until the screen fills the frame
+  if (t >= T.swap + 0.45) {
+    const ph = swapped ? ppos : handPhone(eye);
+    const k1 = eInOut((t - (T.swap + 0.45)) / (T.dive - T.swap - 0.45));
+    const near = ph.clone().add(new THREE.Vector3(0, 0, 0.75));
+    eye = eye.clone().lerp(near, k1 * 0.75); tgt = tgt.clone().lerp(ph, k1);
+    if (t >= T.dive - 0.3) {
+      const k2 = eInOut((t - (T.dive - 0.3)) / 1.0);
+      // close enough that the screen (SHd tall) fills the frame's height: d = SHd / (2 tan 15°)
+      const fill = ph.clone().add(new THREE.Vector3(0, 0, (SHd / 2) / Math.tan(THREE.MathUtils.degToRad(15)) * 0.98));
+      eye = eye.clone().lerp(fill, k2); tgt = tgt.clone().lerp(ph, k2);
+    }
+  }
+  camera.position.copy(eye); camera.lookAt(tgt); camera.updateMatrixWorld();
+  if (swapped || t >= T.dive - 0.3) {
+    const face = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(eye, ppos, new THREE.Vector3(0, 1, 0)));
+    pq = swapped ? face : pq.clone().slerp(face, ss(T.dive - 0.3, T.dive, t));
+  }
+  if (swapped) { const k = t - T.swap; pq.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0.05 * Math.sin(k * 3) * (1 - ss(0.8, 1.6, k)), 0.4 * (1 - eOut(k / 1.4)) * Math.sin(k * 6), 0))); }
+  phone.position.copy(ppos); phone.quaternion.copy(pq);
+  phone.visible = t < T.outro + 0.1;
+
+  // the pull: flare and light from the screen, particles
+  const pull = ss(T.suck + 0.2, T.swap, t) * (1 - ss(T.dive - 0.4, T.dive, t));
+  flareMat.opacity = pull * (0.3 + 0.12 * Math.sin(t * 40)) + pulse(t, T.swap, 5) * 0.5;
+  flare.scale.setScalar(0.6 + pull * 0.8 + pulse(t, T.swap, 4));
+  phoneLight.position.copy(ppos).add(new THREE.Vector3(0, 0, 0.15)); phoneLight.intensity = pull * 4 + pulse(t, T.swap, 4) * 6;
+  screenMat.color.setScalar(1 + pull * 0.35);
+  flare.visible = flareMat.opacity > 0.01;
+  partObj.visible = swapped && t < T.dive + 0.2;
+  if (partObj.visible) drawParticles(t);
+
+  // stage: rings on the kicks, beams swinging, dust
+  const lightUp = ss(T.land - 0.05, T.land + 0.25, t);
+  rings.forEach((r, j) => {
+    const bb = Math.floor(b) - j, k = b - bb;
+    const on = t > T.land && bb >= 0 && t < T.suck;
+    r.scale.setScalar(0.4 + 2.6 * eOut(k / 4)); r.material.opacity = on ? (1 - clamp(k / 4)) * 0.6 : 0;
+  });
+  pool.material.opacity = 0.35 + 0.65 * lightUp + onBeat * 0.4 * lightUp;
+  beams.forEach((m, j) => {
+    m.rotation.z = Math.sin(b * Math.PI * 0.5 + j * 1.3) * 0.35 * lightUp; m.rotation.x = 0.15 * Math.cos(b * Math.PI * 0.25 + j);
+    m.material.uniforms.a.value = (0.04 + 0.22 * lightUp + 0.18 * onBeat * lightUp) * (1 - ss(T.swap, T.dive, t));
+  });
+  rimL.intensity = 4 + 9 * lightUp + 6 * onBeat; rimR.intensity = 3 + 6 * lightUp + 4 * onBeat;
+  const dp = dustGeo.attributes.position.array; for (let j = 0; j < DUST; j++) dp[j * 3 + 1] = (hash(j + 0.3) * 4.5 + t * (0.05 + hash(j) * 0.08)) % 4.5;
+  dustGeo.attributes.position.needsUpdate = true;
+  shadow.position.set(swapped ? 0 : node('hips').getWorldPosition(_v).x, 0.006, swapped ? 0 : _v.z); shadow.material.opacity = swapped ? 0 : 1;
+  bloom.strength = 0.35 + 0.15 * pull + pulse(t, T.swap, 3) * 0.4;
+
+  for (const [k, o] of [['flare', flare], ['screen', screenMesh], ['phone', phone], ['beams', beams[0]], ['pool', pool]]) if (HIDE.includes(k)) o.visible = false;
+  if (HIDE.includes('beams')) beams.forEach((m) => (m.visible = false));
+  bloom.enabled = !HIDE.includes('bloom');
+  composer.render();
+
+  // ── 2D: the end card, type, vignette
+  g.clearRect(0, 0, W, H);
+  g.drawImage(renderer.domElement, 0, 0);
+  // intro title: MELTING FACE ticks in letter by letter (the soundtrack's 11 ticks), then lifts away
+  const title = 'MELTING FACE';
+  if (t < T.land + 2.2) {
+    const outK = eInOut((t - T.land - 1.2) / 0.9);
+    g.save(); g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.font = `900 ${118 * U}px ${DISPLAY}`; g.letterSpacing = `${-0.01 * 118 * U}px`;
+    g.globalAlpha = 1 - outK; g.translate(0, -outK * 60 * U);
+    let shown = ''; let li = 0;
+    for (const ch of title) { if (ch !== ' ') { if (t >= 0.12 + li * 0.055) shown += ch; else shown += ' '; li++; } else shown += ' '; }
+    const gr = g.createLinearGradient(0, 200 * U, 0, 340 * U); gr.addColorStop(0, '#ffffff'); gr.addColorStop(1, MINT);
+    g.fillStyle = gr; g.shadowColor = 'rgba(47,210,122,.6)'; g.shadowBlur = 40 * U;
+    g.fillText(shown, W / 2, 300 * U);
+    g.font = `700 ${30 * U}px ${DISPLAY}`; g.letterSpacing = `${0.3 * 30 * U}px`; g.fillStyle = MINT; g.shadowBlur = 0;
+    g.globalAlpha = (1 - outK) * ss(0.75, 1.05, t);
+    g.fillText('THE NFT MARKET FOR STARKNET', W / 2, 372 * U);
+    g.restore();
+  }
+  // flashes: the drop, the swap, the dive
+  const flash = pulse(t, T.land, 7) * 0.35 + pulse(t, T.swap, 7) * 0.4 + ss(T.outro - 0.25, T.outro, t) * (1 - ss(T.outro, T.outro + 0.35, t));
+  // the end card
+  if (t >= T.outro - 0.05) {
+    const k = t - T.outro;
+    g.fillStyle = BLACK; g.globalAlpha = ss(-0.05, 0.05, k); g.fillRect(0, 0, W, H); g.globalAlpha = 1;
+    const glow = g.createRadialGradient(W / 2, H * 0.43, 0, W / 2, H * 0.43, W * 0.75);
+    glow.addColorStop(0, `rgba(47,210,122,${0.28 + 0.1 * pulse(k, 0, 2)})`); glow.addColorStop(1, 'rgba(47,210,122,0)');
+    g.fillStyle = glow; g.fillRect(0, 0, W, H);
+    const lk = eBack(k / 0.6), size = 420 * U * lk;
+    if (size > 1) { const c = canvas(512, 512), x = c.getContext('2d'); x.drawImage(A.melt, 0, 0, 512, 512); x.globalCompositeOperation = 'source-in'; x.fillStyle = GREEN; x.fillRect(0, 0, 512, 512);
+      g.save(); g.shadowColor = 'rgba(47,210,122,.7)'; g.shadowBlur = 60 * U; g.drawImage(c, W / 2 - size / 2, H * 0.4 - size / 2, size, size); g.restore(); }
+    g.save(); g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+    const tk = eOut((k - 0.35) / 0.5);
+    g.globalAlpha = tk; g.font = `900 ${112 * U}px ${DISPLAY}`; g.letterSpacing = `${-0.01 * 112 * U}px`; g.fillStyle = '#ffffff';
+    g.fillText('MELTING', W / 2, H * 0.4 + 330 * U + (1 - tk) * 40 * U);
+    g.fillStyle = GREEN; g.fillText('FACE', W / 2, H * 0.4 + 455 * U + (1 - tk) * 40 * U);
+    const sk = eOut((k - 0.8) / 0.5);
+    g.globalAlpha = sk; g.font = `700 ${30 * U}px ${DISPLAY}`; g.letterSpacing = `${0.3 * 30 * U}px`; g.fillStyle = MINT;
+    g.fillText('THE NFT MARKET FOR STARKNET', W / 2, H * 0.4 + 560 * U);
+    g.restore();
+  }
+  if (flash > 0.001) { g.fillStyle = `rgba(210,255,230,${clamp(flash)})`; g.fillRect(0, 0, W, H); }
+  // vignette
+  const vg = g.createRadialGradient(W / 2, H * 0.48, H * 0.3, W / 2, H * 0.5, H * 0.75);
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.55)');
+  g.fillStyle = vg; g.fillRect(0, 0, W, H);
+  return out.toDataURL('image/jpeg', 0.95);
+};
+window.ready = true;
+</script>
+</body>
+</html>

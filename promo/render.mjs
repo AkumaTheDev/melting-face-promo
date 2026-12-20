@@ -20,7 +20,7 @@ const W = Number(process.env.W || (/^launch/.test(log.demo) ? 1440 : 2560)), H =
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2' };
 const server = http.createServer((req, res) => {
   const u = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-  const file = u.startsWith('/three/') ? path.join(DIR, '..', 'node_modules', u.slice(1)) : u.startsWith('/src/') ? path.join(SHOTS, u.slice(5)) : path.join(DIR, u);
+  const file = u.startsWith('/three/') ? path.join(DIR, '..', 'node_modules', u.slice(1)) : u.startsWith('/vrm/') ? path.join(DIR, '..', 'node_modules', '@pixiv', 'three-vrm', 'lib', u.slice(5)) : u.startsWith('/src/') ? path.join(SHOTS, u.slice(5)) : path.join(DIR, u);
   fs.readFile(file, (e, b) => { if (e) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': types[path.extname(file)] || 'application/octet-stream' }); res.end(b); });
 }).listen(8765);
 
@@ -30,8 +30,9 @@ page.on('console', (m) => m.type() === 'error' && console.log('page:', m.text())
 page.on('pageerror', (e) => console.log('page error:', e.message));
 // launch.html: the upright MELTING FACE launch advert (DEMO=launch); render.html: the older wide ones.
 // Each launch tour has its own style: launch = cinematic 3D phone, launch2 = kinetic full-screen,
-// launch3 = editorial (light, flat, clean).
-const PAGE = { launch: 'launch.html', launch2: 'launch-kinetic.html', launch3: 'launch-editorial.html', launch4: 'launch.html', launch5: 'launch.html' }[log.demo] || 'render.html';
+// launch3 = editorial (light, flat, clean), launch6 = a VRM character dancing with the phone, then
+// sucked into it (?theme= is the character's file in the Axe Arcade bucket, e.g. SchizoAxe).
+const PAGE = { launch: 'launch.html', launch2: 'launch-kinetic.html', launch3: 'launch-editorial.html', launch4: 'launch.html', launch5: 'launch.html', launch6: 'launch-dance.html' }[log.demo] || 'render.html';
 await page.goto(`http://127.0.0.1:8765/${PAGE}?theme=${process.env.THEME || 'purple'}`);
 await page.waitForFunction(() => window.ready, null, { timeout: 60000 });
 const { frames: n, total } = await page.evaluate((l) => window.init(l), log);

@@ -707,7 +707,8 @@ async function launch5() {
 }
 
 try {
-  await { maker, web, nft, launch, launch2, launch3, launch4, launch5 }[DEMO]();
+  // launch6 (the dance advert, launch-dance.html) shows the launch tour on the phone in the character's hand
+  await { maker, web, nft, launch, launch2, launch3, launch4, launch5, launch6: launch }[DEMO]();
 } catch (e) {
   if (!e.budget) throw e;
   console.log('record:', e.message);

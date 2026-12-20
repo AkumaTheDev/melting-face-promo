@@ -1,7 +1,8 @@
 # The promo adverts (promo/): Playwright records a demo on the live site, three.js and a 2D canvas
 # make the advert round it (a modern phone, captions, the buyback), ffmpeg makes the MP4.
 # Started by hand: demos is which adverts (maker = Memecoin Maker, web = Spiderwebs on SCHIZODIO,
-# nft = the NFT market, launch = the upright MELTING FACE launch advert with its soundtrack).
+# nft = the NFT market, launch = the upright MELTING FACE launch advert with its soundtrack,
+# launch6 = a VRM character dancing with the phone, then sucked into it; its themes are character files).
 #   record  one job per advert: the demo frame by frame, uploaded for the render jobs
 #   preview every 30th frame of the advert as contact sheets, for a quick look
 #   render  each advert's frames split over 12 machines side by side (a frame takes seconds on a
@@ -89,7 +90,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --no-save --no-package-lock playwright@1.65.2 three@0.187.0
+      - run: npm install --no-save --no-package-lock playwright@1.65.2 three@0.187.0 @pixiv/three-vrm@3.6.1
       - run: npx playwright install --with-deps chromium
       - run: sudo apt-get install -y ffmpeg
       - uses: actions/download-artifact@v4
