@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Thumbnail gallery for a release page.
+
+python3 gallery/build.py [tag]   (default brand-2026-12-19)
+
+Makes gallery/thumbs/<key>.jpg for every file on the release (one per item: all sizes of an
+item share a thumbnail; videos give a frame read straight from the release with ffmpeg),
+then rewrites the release notes as tables of thumbnails, each linking to the full file.
+Commit + push gallery/thumbs so the notes can show them (raw.githubusercontent.com).
+"""
+import io, json, os, re, subprocess, sys, urllib.request
+from PIL import Image
+
+REPO = 'AkumaTheDev/melting-face-promo'
+TAG = sys.argv[1] if len(sys.argv) > 1 else 'brand-2026-12-19'
+HERE = os.path.dirname(os.path.abspath(__file__))
+THUMBS = os.path.join(HERE, 'thumbs')
+RAW = f'https://raw.githubusercontent.com/{REPO}/main/gallery/thumbs/'
+INTRO = 'Profile pictures (4000x4000), cover photos (6000x2000) and launch adverts (max 20 s).'
+
+# (title, test on file name, columns, shown width): sized for a phone (~360 px wide)
+SECTIONS = [
+    ('Videos', lambda n: n.endswith('.mp4'), 3, 110),
+    ('NFT market adverts', lambda n: '-nft-' in n, 3, 110),
+    ('Social images', lambda n: re.search(r'-(memecoin|login|wallets|social|sample)', n), 3, 110),
+    ('Profile pictures', lambda n: '-pfp' in n and '-smoke-pfp' not in n, 3, 110),
+    ('Smoke pfps', lambda n: '-smoke-pfp' in n, 3, 110),
+    ('Smoke covers', lambda n: '-smoke-cover' in n, 1, 340),
+    ('Covers', lambda n: '-cover-' in n, 1, 340),
+    ('Banners', lambda n: '-banner-' in n, 1, 340),
+    ('Other', lambda n: True, 3, 110),
+]
+TW = 3  # thumbnails stored at 3x the shown width, sharp on phones
+SIZE = re.compile(r'-(X-)?(\d+x\d+|\d{3,4})$')
+
+
+def gh(*a):
+    return subprocess.run(['gh', *a], check=True, capture_output=True, text=True).stdout
+
+
+def key_of(name):
+    stem, _ = os.path.splitext(name)
+    return SIZE.sub('', stem)
+
+
+def label_of(name, key):
+    stem, ext = os.path.splitext(name)
+    rest = stem[len(key):].lstrip('-')
+    return (rest.replace('X-', 'X ') or 'full') + ('' if ext == '.png' else ' ' + ext[1:])
+
+
+def make_thumb(asset, width, path):
+    url = asset['url']
+    if asset['name'].endswith('.mp4'):
+        subprocess.run(['ffmpeg', '-v', 'error', '-ss', '9', '-i', url, '-frames:v', '1',
+                        '-vf', f'scale={width}:-2', '-q:v', '4', '-y', path], check=True)
+        return
+    with urllib.request.urlopen(url) as r:
+        im = Image.open(io.BytesIO(r.read())).convert('RGB')
+    im.thumbnail((width, width * 2))
+    im.save(path, 'JPEG', quality=82)
+
+
+def main():
+    os.makedirs(THUMBS, exist_ok=True)
+    assets = json.loads(gh('release', 'view', TAG, '-R', REPO, '--json', 'assets'))['assets']
+    groups = {}
+    for a in sorted(assets, key=lambda a: a['name']):
+        groups.setdefault(key_of(a['name']), []).append(a)
+    placed, out = set(), [INTRO, '']
+    for title, test, cols, width in SECTIONS:
+        keys = [k for k, g in groups.items() if k not in placed and test(g[0]['name'])]
+        if not keys:
+            continue
+        placed.update(keys)
+        out += [f'## {title} ({len(keys)})', '', '<table>']
+        for i in range(0, len(keys), cols):
+            out.append('<tr>')
+            for k in keys[i:i + cols]:
+                g = sorted(groups[k], key=lambda a: a['size'])  # smallest first: thumb source
+                thumb = f'{k}.jpg'
+                tp = os.path.join(THUMBS, thumb)
+                if not os.path.exists(tp):
+                    print('thumb', k, flush=True)
+                    make_thumb(g[0], width * TW, tp)
+                big = g[-1]
+                links = ' · '.join(f'<a href="{a["url"]}">{label_of(a["name"], k)}</a>' for a in reversed(g))
+                name = k.replace('MeltingFace-', '').replace('melting-face-', '')
+                out.append(f'<td align="center" valign="top"><a href="{big["url"]}"><img src="{RAW}{thumb}" width="{width}"></a>'
+                           f'<br><sub><b>{name}</b><br>{links}</sub></td>')
+            out.append('</tr>')
+        out += ['</table>', '']
+    body = '\n'.join(out)
+    print(len(body), 'chars')
+    with open(os.path.join(HERE, 'notes.md'), 'w') as f:
+        f.write(body)
+
+
+if __name__ == '__main__':
+    main()
