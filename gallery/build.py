@@ -25,6 +25,7 @@ INTRO = INTROS.get(TAG, '')
 
 # (title, test on file name, columns, shown width): sized for a phone (~360 px wide)
 SECTIONS = [
+    ('Loading screen, widescreen 4K', lambda n: '-loading-' in n, 2, 165),
     ('NFT market screens', lambda n: n.startswith('market-'), 3, 110),
     ('Memecoin Maker screens', lambda n: n.startswith('mm-'), 3, 110),
     ('Videos', lambda n: n.endswith('.mp4'), 3, 110),
@@ -38,7 +39,7 @@ SECTIONS = [
     ('Other', lambda n: True, 3, 110),
 ]
 TW = 3  # thumbnails stored at 3x the shown width, sharp on phones
-SIZE = re.compile(r'-(X-)?(\d+x\d+|\d{3,4})$')
+SIZE = re.compile(r'-(X-)?(\d+x\d+|\d{3,4}|4K)$')
 
 
 def gh(*a):
@@ -59,7 +60,7 @@ def label_of(name, key):
 def make_thumb(asset, width, path):
     url = asset['url']
     if asset['name'].endswith('.mp4'):
-        subprocess.run(['ffmpeg', '-v', 'error', '-ss', '9', '-i', url, '-frames:v', '1',
+        subprocess.run(['ffmpeg', '-v', 'error', '-ss', '1' if '-loading-' in asset['name'] else '9', '-i', url, '-frames:v', '1',
                         '-vf', f'scale={width}:-2', '-q:v', '4', '-y', path], check=True)
         return
     with urllib.request.urlopen(url) as r:
@@ -90,7 +91,7 @@ def main():
                 if not os.path.exists(tp):
                     print('thumb', k, flush=True)
                     make_thumb(g[0], width * TW, tp)
-                big = g[-1]
+                big = g[0] if '-loading-' in k else g[-1]  # those GIFs are ~300 MB: a tap opens the MP4
                 links = ' · '.join(f'<a href="{a["url"]}">{label_of(a["name"], k)}</a>' for a in reversed(g))
                 name = k.replace('MeltingFace-', '').replace('melting-face-', '')
                 out.append(f'<td align="center" valign="top"><a href="{big["url"]}"><img src="{RAW}{thumb}" width="{width}"></a>'

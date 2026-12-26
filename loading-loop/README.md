@@ -1,0 +1,10 @@
+# Loading screen loops
+
+The schizod.io/mm loading screen (redrawn from the site's own styles) on a 3D phone in our smoke.
+3840x2160, 4.4 s, seamless; GIF at 20 fps, MP4 at 40 fps. About 3 minutes a type on the phone.
+
+    python3 bake.py <MeltingFace-pfp-white-black.png> ../promo/assets/melt-logo.webp tex.bin
+    gcc -O3 -march=native -ffast-math -fopenmp -o loop loop.c -lm
+    ./make.sh tex.bin ./loop <out dir> "0 3"      # types 0-7: the switch in loop.c
+
+`loop <type> 3840 2160 176 tex.bin <frame>` draws one still.
