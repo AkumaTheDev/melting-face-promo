@@ -1,4 +1,4 @@
-// Seamless 4K loops of the schizod.io/mm loading screen on a phone, in Melting Face smoke.
+// Seamless 4K loops of the schizod.io/mm loading screen on a phone, in the soft smoke of the 7 December Memecoin Maker advert.
 // loop <variant> <W> <H> <frames> <tex.bin> [only frame]  → raw rgb24 on stdout
 #include <math.h>
 #include <stdio.h>
@@ -98,18 +98,13 @@ static int trace(const Phone *ph, V o, V d, float *tb, V *col) {
 
 // ---------- our smoke ----------
 static inline uint32_t hs(int x, int y, uint32_t s) { uint32_t h = x * 374761393u + y * 668265263u + s * 2246822519u; h = (h ^ h >> 13) * 1274126177u; return h ^ h >> 16; }
-static float SN[1024], CS[1024];
-static inline float gn(float x, float y, uint32_t s, int ph) { // gradient noise whose gradients turn: it churns instead of sliding
-  int i = floorf(x), j = floorf(y); x -= i; y -= j; float u = x * x * x * (x * (x * 6 - 15) + 10), v = y * y * y * (y * (y * 6 - 15) + 10), g[4];
-  for (int k = 0; k < 4; k++) { int a = k & 1, b = k >> 1; uint32_t h = hs(i + a, j + b, s); int q = ((h & 1023) + (h & 1024 ? ph : -ph)) & 1023; g[k] = CS[q] * (x - a) + SN[q] * (y - b); }
-  float p = g[0] + u * (g[1] - g[0]), q = g[2] + u * (g[3] - g[2]); return p + v * (q - p); }
-static float fbm(float x, float y, uint32_t s, int o, int ph) { float r = 0, a = .5f; for (int i = 0; i < o; i++) { r += a * gn(x, y, s + i, ph * (1 + i / 2)); float t = 1.62f * x + 1.18f * y; y = -1.18f * x + 1.62f * y; x = t; a *= .52f; } return r; }
-typedef struct { float scale, dx, dy, grow, lo, hi; uint32_t seed; } Sm;
-static float dens(const Sm *m, float x, float y, float a, uint32_t s) { // a = this layer's age, -.5 … .5
-  float g = 1 - m->grow * a; x = x * g * m->scale - m->dx * a; y = y * g * m->scale - m->dy * a; int ph = (int)((a + 1) * 300);
-  float qx = fbm(x, y, s, 4, ph), qy = fbm(x + 5.2f, y + 1.3f, s + 7, 4, ph), rx = fbm(x + 1.9f * qx + 1.7f, y + 1.9f * qy + 9.2f, s + 13, 5, ph), ry = fbm(x + 1.9f * qx + 8.3f, y + 1.9f * qy + 2.8f, s + 19, 5, ph);
-  float f = fbm(x + 1.7f * rx, y + 1.7f * ry, s + 29, 7, ph), big = fbm(x * .45f + 3, y * .45f, s + 41, 2, ph);
-  return f + .75f * big + .30f * sqrtf(rx * rx + ry * ry); }
+static inline float vn(float x, float y) { int i = floorf(x), j = floorf(y); x -= i; y -= j; x = x * x * (3 - 2 * x); y = y * y * (3 - 2 * y);
+  #define R1(a, b) ((hs(a, b, 5) & 0xffffff) / 16777216.f)
+  float p = R1(i, j), q = R1(i + 1, j), r = R1(i, j + 1), t = R1(i + 1, j + 1); p += (q - p) * x; r += (t - r) * x; return p + (r - p) * y; }
+static float fbm(float x, float y) { float s = 0, a = .5f; for (int i = 0; i < 5; i++) { s += a * vn(x, y); x = x * 2.03f + 7.1f; y = y * 2.03f + 7.1f; a *= .5f; } return s; }
+// the advert's drift, bent into small circles so the loop has no seam
+static void smoke(float x, float y, float *f, float *qx) { float a = 2 * PI * T, R = .075f, c = R * cosf(a), s = R * sinf(a);
+  float q = fbm(x + c, y + s), r = fbm(x + 3.1f - s, y + 1.7f + c); *f = fbm(x + 1.8f * q + .6f * s, y + 1.8f * r - .6f * c); *qx = q; }
 
 static void blur(float *a, int w, int h, int r) { float *b = malloc(w * h * 4); for (int pass = 0; pass < 3; pass++) {
     for (int y = 0; y < h; y++) { float s = 0; for (int x = -r; x <= r; x++) s += a[y * w + (x < 0 ? 0 : x >= w ? w - 1 : x)]; for (int x = 0; x < w; x++) { b[y * w + x] = s / (2 * r + 1); int p = x + r + 1, q = x - r; s += a[y * w + (p >= w ? w - 1 : p)] - a[y * w + (q < 0 ? 0 : q)]; } }
@@ -118,21 +113,20 @@ static float at(const float *a, int w, int h, float x, float y) { x = clampf(x, 
 
 int main(int c, char **v) {
   int var = atoi(v[1]), W = atoi(v[2]), H = atoi(v[3]), N = atoi(v[4]), only = c > 6 ? atoi(v[6]) : -1; for (int i = 0; i < 256; i++) { float x = i / 255.f; LIN[i] = x <= .04045f ? x / 12.92f : powf((x + .055f) / 1.055f, 2.4f); }
-  for (int i = 0; i < 1024; i++) { SN[i] = sinf(i * 2 * PI / 1024); CS[i] = cosf(i * 2 * PI / 1024); }
   uint8_t *tb = malloc(1024 * 1024 + 512 * 512 + 2048 * 256); FILE *f = fopen(v[5], "rb"); if (!f || !fread(tb, 1, 1024 * 1024 + 512 * 512 + 2048 * 256, f)) return 1; fclose(f); TL = tex(tb, 1024, 1024); TG = tex(tb + 1024 * 1024, 512, 512); TS = tex(tb + 1024 * 1024 + 512 * 512, 2048, 256);
-  int sw = W / 2, sh = H / 2, hw = W / 8, hh = H / 8; float *img = malloc(W * H * 16), *sm = malloc(sw * sh * 4), *h1 = malloc(hw * hh * 4), *h2 = malloc(hw * hh * 4); uint8_t *out = malloc(W * H * 3);
+  int sw = W / 4, sh = H / 4, hw = W / 8, hh = H / 8; float *img = malloc(W * H * 16), *sm = malloc(sw * sh * 4), *sq = malloc(sw * sh * 4), *h1 = malloc(hw * hh * 4), *h2 = malloc(hw * hh * 4); uint8_t *out = malloc(W * H * 3);
   for (int fr = only < 0 ? 0 : only; fr < (only < 0 ? N : only + 1); fr++) {
-    T = fr / (float)N; float s1 = sinf(2 * PI * T), c1 = cosf(2 * PI * T); Phone P[3]; int np = 1; float D = 5, zoom = .84f; int light = 0; float fog = 0, floorY = 0; ACC = hex(0x22e4ff); V acc2 = hex(0x0b6f8c), hot = v3(.75f, 1, 1), base = v3(.0008f, .0022f, .003f);
-    Sm m = {1.25f, 0, .8f, 0, -.10f, .46f, 11}; float haloK = 1, gain = 1;
+    T = fr / (float)N; float s1 = sinf(2 * PI * T), c1 = cosf(2 * PI * T); Phone P[3]; int np = 1; float D = 5, zoom = .84f; int light = 0; float sx = 0; V cA = v3(.03f, .12f, .5f), cB = v3(0, .5f, 1), cG = v3(.15f, .45f, 1); // the advert's blue
     switch (var) {
       case 0: P[0] = place(-27 + 3.5f * s1, 9 + 1.5f * c1, 17 + 1.0f * c1, v3(0, .018f * s1, 0), 1); zoom = .80f; break;                         // tilted, like the picture
-      case 1: P[0] = place(4 * s1, 2 * c1, 0, v3(0, .012f * s1, 0), 1); m.dy = 0; m.grow = .55f; m.scale = 1.75f; m.seed = 53; zoom = .84f; break;   // straight on, smoke bursting out from behind
-      case 2: P[0] = place(-360 * T, 5, 7, v3(0, .015f * s1, 0), 1); m.dx = .9f; m.dy = .25f; m.seed = 90; zoom = .80f; break;                     // full turn
-      case 3: P[0] = place(-30 + 3 * s1, -47 + 1.5f * c1, 26, v3(0, .02f, 0), 1); D = 2.7f; zoom = 1.03f; m.dx = 1.1f; m.dy = .1f; m.scale = 1.3f; m.seed = 131; fog = .85f; break; // lying back, smoke rolling over it
-      case 4: np = 3; P[0] = place(3 * s1, 2, 0, v3(0, .012f * s1, .25f), 1); P[1] = place(34 + 2 * s1, 3, -5, v3(-.92f, .012f * c1, -.75f), .62f); P[2] = place(-34 + 2 * s1, 3, 5, v3(.92f, -.012f * c1, -.75f), .62f); zoom = .76f; m.seed = 171; fog = .35f; break; // three
-      case 5: light = 1; P[0] = place(27 - 3.5f * s1, 9 + 1.5f * c1, -16 - 1.0f * c1, v3(0, .018f * s1, 0), 1); zoom = .80f; m.seed = 211; m.scale = 1.35f; break; // brand cyan
-      case 6: P[0] = place(-34 + 3 * s1, 24 + 2 * c1, 36 + 1.2f * c1, v3(0, .012f * s1, 0), 1); D = 3; zoom = .82f; m.dy = .5f; m.dx = -.7f; m.seed = 251; acc2 = v3(.10f, .13f, .15f); hot = v3(1, 1, 1); ACC = v3(.50f, .72f, .80f); gain = .85f; break; // wide, silver smoke
-      default: np = 2; P[0] = place(-24 + 3 * s1, 6, 10, v3(-.44f, -.02f + .014f * s1, .2f), 1); P[1] = place(180 + 26 + 3 * s1, 6, 12, v3(.46f, .04f - .014f * s1, -.25f), .95f); zoom = .74f; m.seed = 291; m.dx = -.6f; break; } // front and back
+      case 1: P[0] = place(4 * s1, 2 * c1, 0, v3(0, .012f * s1, 0), 1); zoom = .84f; sx = 210; break;   // straight on
+      case 2: P[0] = place(-360 * T, 5, 7, v3(0, .015f * s1, 0), 1); sx = 90; zoom = .80f; cA = v3(.01f, .15f, .24f); cB = v3(0, .62f, .78f); cG = v3(.06f, .60f, .82f); break;                     // full turn
+      case 3: P[0] = place(-30 + 3 * s1, -47 + 1.5f * c1, 26, v3(0, .02f, 0), 1); D = 2.7f; zoom = 1.03f; sx = 34; break; // lying back
+      case 4: np = 3; P[0] = place(3 * s1, 2, 0, v3(0, .012f * s1, .25f), 1); P[1] = place(34 + 2 * s1, 3, -5, v3(-.92f, .012f * c1, -.75f), .62f); P[2] = place(-34 + 2 * s1, 3, 5, v3(.92f, -.012f * c1, -.75f), .62f); zoom = .76f; cA = v3(.01f, .15f, .24f); cB = v3(0, .62f, .78f); cG = v3(.06f, .60f, .82f); sx = 168; break; // three
+      case 5: light = 1; P[0] = place(27 - 3.5f * s1, 9 + 1.5f * c1, -16 - 1.0f * c1, v3(0, .018f * s1, 0), 1); zoom = .80f; sx = 112; break; // brand cyan
+      case 6: P[0] = place(-34 + 3 * s1, 24 + 2 * c1, 36 + 1.2f * c1, v3(0, .012f * s1, 0), 1); D = 3; zoom = .82f; cA = v3(.12f, .13f, .15f); cB = v3(.5f, .57f, .62f); cG = v3(.30f, .38f, .45f); sx = 182; break; // wide, silver smoke
+      default: np = 2; P[0] = place(-24 + 3 * s1, 6, 10, v3(-.44f, -.02f + .014f * s1, .2f), 1); P[1] = place(180 + 26 + 3 * s1, 6, 12, v3(.46f, .04f - .014f * s1, -.25f), .95f); zoom = .74f; sx = 105; break; } // front and back
+    ACC = light ? hex(0x22e4ff) : mul(cG, .38f); // dimmer than the glow behind, so the metal edge stands out
     float F = zoom * H * D / 1.5f; PXCSS = 402 / (2 * (HW - BZ)) * D / F; V o = v3(0, 0, D); memset(img, 0, W * H * 16);
     #pragma omp parallel for schedule(dynamic, 8)
     for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { V d = norm(v3(x + .5f - W / 2.f, H / 2.f - y - .5f, -F)), col; float t = 1e9f; float *q = img + 4 * (y * W + x); int id = 0; for (int k = 0; k < np; k++) if (trace(&P[k], o, d, &t, &col)) id = k + 1; if (id) { q[0] = col.x; q[1] = col.y; q[2] = col.z; q[3] = id; } }
@@ -146,17 +140,19 @@ int main(int c, char **v) {
     for (int y = 0; y < hh; y++) for (int x = 0; x < hw; x++) { float s = 0; for (int j = 0; j < 8; j += 2) for (int i = 0; i < 8; i += 2) s += img[4 * ((y * 8 + j) * W + x * 8 + i) + 3]; h1[y * hw + x] = h2[y * hw + x] = s / 16; }
     blur(h1, hw, hh, hw / 60); blur(h2, hw, hh, hw / 11);
     #pragma omp parallel for schedule(dynamic, 4)
-    for (int y = 0; y < sh; y++) for (int x = 0; x < sw; x++) { float X = (x - sw / 2.f) / sh * 2, Y = (y - sh / 2.f) / sh * 2, r = 0, wsum = 0; for (int k = 0; k < 2; k++) { float a = T + .5f * k; a -= floorf(a); float w = .5f - .5f * cosf(2 * PI * a); if (w < .002f) continue; r += w * dens(&m, X, Y, a - .5f, m.seed + 100 * k); wsum += w; } sm[y * sw + x] = r / wsum; }
-    float mixn = .5f - .5f * cosf(4 * PI * T); (void)mixn; // two layers averaged are flatter: stretch the contrast back
-    float wa = .5f - .5f * cosf(2 * PI * T), k2 = 1 / sqrtf(wa * wa + (1 - wa) * (1 - wa)), mean = .08f;
+    for (int y = 0; y < sh; y++) for (int x = 0; x < sw; x++) smoke((x + .5f) / sw * 3.2f + sx, (1 - (y + .5f) / sh) * 1.8f, sm + y * sw + x, sq + y * sw + x);
+    for (int i = 0; i < (light ? 0 : 420); i++) { // the advert's drifting stars, on closed paths
+      #define RN(k) ((hs(i, k, 77) & 0xffff) / 65536.f)
+      float dep = 3 + 8 * RN(3), cx = (RN(1) * 1.1f - .05f) * W + sinf(2 * PI * (T + RN(4))) * .035f * H / dep * 4, cy = (RN(2) * 1.1f - .05f) * H + cosf(2 * PI * (T + RN(5))) * .03f * H / dep * 4, rad = (.012f + RN(6) * .03f) * H / dep * .8f, am = 1.1f * ss(11, 8, dep) * (.8f + .2f * sinf(2 * PI * (T * 2 + RN(7)))); if (rad < 1.2f) rad = 1.2f;
+      V k = RN(8) < .45f ? v3(.35f, .75f, 1) : RN(8) < .8f ? v3(.6f, .85f, 1) : v3(1, 1, 1);
+      for (int y = fmaxf(0, cy - rad); y <= fminf(H - 1, cy + rad); y++) for (int x = fmaxf(0, cx - rad); x <= fminf(W - 1, cx + rad); x++) { float d = 1 - ss(0, 1, hypotf(x - cx, y - cy) / rad); float *q = img + 4 * (y * W + x), w = d * d * am * (1 - q[3]); q[0] += k.x * w; q[1] += k.y * w; q[2] += k.z * w; } }
     #pragma omp parallel for schedule(static)
     for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
-      float X = x * .5f - .25f, Y = y * .5f - .25f, e = 5.f * H / 2160, n0 = mean + (at(sm, sw, sh, X, Y) - mean) * k2, n1 = mean + (at(sm, sw, sh, X - e, Y - e * 1.4f) - mean) * k2, n2 = mean + (at(sm, sw, sh, X - 5 * e, Y - 7 * e) - mean) * k2; float dn = ss(m.lo, m.hi, n0), rim = clampf((n0 - n1) * 3.0f + (n0 - n2) * 1.5f + .42f, 0, 1.5f);
-      float hx = x / 8.f - .5f, hy = y / 8.f - .5f, a1 = at(h1, hw, hh, hx, hy - hh * .012f), a2 = at(h2, hw, hh, hx, hy); float u = (x + .5f) / W - .5f, vv = (y + .5f) / H - .5f, vig = 1 - 1.1f * (u * u + vv * vv * .8f); V col;
-      if (!light) { float lit = (.16f + 1.9f * a2 + 1.1f * a1 * haloK) * gain, body = dn * (.22f + .95f * rim); col = add(base, mul(acc2, .10f * a2)); col = add(col, mul(mix(acc2, ACC, ss(.15f, .85f, dn * rim)), body * lit * .95f)); col = add(col, mul(hot, powf(clampf(dn * rim, 0, 1.3f), 5) * lit * .42f)); col = add(col, mul(ACC, a1 * a1 * .34f * haloK + a2 * a2 * .10f)); col = mul(col, vig); }
-      else { V cy = hex(0x22e4ff), deep = hex(0x0aa3c4); float body = dn * (.45f + .75f * rim); col = mix(cy, deep, clampf(.55f * (1 - vig) + .5f * dn * clampf(.75f - rim, 0, 1), 0, 1)); col = mix(col, v3(1, 1, 1), clampf(body * body * .85f, 0, .93f)); col = mul(col, 1 - .62f * clampf(at(h1, hw, hh, hx - hw * .012f, hy - hh * .03f), 0, 1) - .25f * a2); }
+      float X = (x + .5f) / 4 - .5f, Y = (y + .5f) / 4 - .5f, f = at(sm, sw, sh, X, Y), qx = at(sq, sw, sh, X, Y), hx = x / 8.f - .5f, hy = y / 8.f - .5f, a1 = at(h1, hw, hh, hx, hy), a2 = at(h2, hw, hh, hx, hy);
+      float u = ((x + .5f) / W - .5f) * 1.78f, vv = (y + .5f) / H - .5f, d2 = u * u + vv * vv, vig = 1 - .5f * ss(.35f, 1.05f, sqrtf(d2)), s1a = ss(.4f, .95f, f), s2a = ss(.65f, 1.05f, f + qx * .25f); V col;
+      if (!light) { col = add(v3(.006f, .008f, .02f), add(mul(cA, s1a * .38f), mul(cB, s2a * .22f))); col = add(col, mul(cG, expf(-d2 * 7) * .30f + a2 * .08f + a1 * a1 * .05f)); col = mul(col, vig); }
+      else { col = mix(hex(0x0aa3c4), hex(0x22e4ff), clampf(expf(-d2 * 2.2f) + .15f, 0, 1)); col = mix(col, v3(1, 1, 1), s1a * .62f); col = mul(col, 1 - .45f * clampf(at(h1, hw, hh, hx - hw * .012f, hy - hh * .03f), 0, 1) - .15f * a2); }
       float *q = img + 4 * (y * W + x); float a = q[3]; col = add(mul(col, 1 - a), v3(q[0], q[1], q[2]));
-      if (fog > 0) { float ny = y / (float)H, nf = mean + (at(sm, sw, sh, sw - 1 - X * .8f, clampf(Y * .8f + sh * .1f, 0, sh - 1)) - mean) * k2, w = ss(.52f, 1.0f, ny + .10f * nf) * fog, dd = ss(-.05f, .55f, nf) * w; col = add(mul(col, 1 - .80f * dd), mul(mix(acc2, ACC, ss(.2f, 1, dd)), dd * (.12f + .75f * a2))); }
-      float *C = &col.x; uint8_t *p = out + 3 * (y * W + x); for (int k = 0; k < 3; k++) { float z = C[k]; if (z > .8f) z = .8f + .2f * (1 - expf(-(z - .8f) / .2f)); p[k] = clampf(srgb(z < 0 ? 0 : z) * 255 + .5f, 0, 255); } }
+      float *C = &col.x, di = (hs(x, y, 9) & 0xffff) / 65536.f; uint8_t *p = out + 3 * (y * W + x); for (int k = 0; k < 3; k++) { float z = C[k]; if (z > .8f) z = .8f + .2f * (1 - expf(-(z - .8f) / .2f)); p[k] = clampf(srgb(z < 0 ? 0 : z) * 255 + di, 0, 255); } }
     fwrite(out, 1, W * H * 3, stdout); fflush(stdout); }
   return 0; }
