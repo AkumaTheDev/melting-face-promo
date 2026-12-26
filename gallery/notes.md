@@ -1,11 +1,14 @@
 Profile pictures (4000x4000), cover photos (6000x2000) and launch adverts (max 20 s).
 
-## Loading screen, widescreen 4K (2)
+## Loading screen, widescreen 4K (3)
 
 <table>
 <tr>
-<td align="center" valign="top"><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-loading-1-tilted-4K.mp4"><img src="https://raw.githubusercontent.com/AkumaTheDev/melting-face-promo/main/gallery/thumbs/MeltingFace-loading-1-tilted.jpg" width="165"></a><br><sub><b>loading-1-tilted</b><br><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-loading-1-tilted-4K.mp4">4K mp4</a></sub></td>
-<td align="center" valign="top"><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-loading-2-front-4K.mp4"><img src="https://raw.githubusercontent.com/AkumaTheDev/melting-face-promo/main/gallery/thumbs/MeltingFace-loading-2-front.jpg" width="165"></a><br><sub><b>loading-2-front</b><br><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-loading-2-front-4K.mp4">4K mp4</a></sub></td>
+<td align="center" valign="top"><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-loading-1-tilted-4K.mp4"><img src="https://raw.githubusercontent.com/AkumaTheDev/melting-face-promo/main/gallery/thumbs/MeltingFace-loading-1-tilted.jpg" width="165"></a><br><sub><b>loading-1-tilted</b><br><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-loading-1-tilted-4K.gif">4K gif</a> · <a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-loading-1-tilted-4K.mp4">4K mp4</a></sub></td>
+<td align="center" valign="top"><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-loading-2-front-4K.mp4"><img src="https://raw.githubusercontent.com/AkumaTheDev/melting-face-promo/main/gallery/thumbs/MeltingFace-loading-2-front.jpg" width="165"></a><br><sub><b>loading-2-front</b><br><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-loading-2-front-4K.gif">4K gif</a> · <a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-loading-2-front-4K.mp4">4K mp4</a></sub></td>
+</tr>
+<tr>
+<td align="center" valign="top"><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-loading-3-spin-4K.mp4"><img src="https://raw.githubusercontent.com/AkumaTheDev/melting-face-promo/main/gallery/thumbs/MeltingFace-loading-3-spin.jpg" width="165"></a><br><sub><b>loading-3-spin</b><br><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-loading-3-spin-4K.gif">4K gif</a> · <a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-loading-3-spin-4K.mp4">4K mp4</a></sub></td>
 </tr>
 </table>
 

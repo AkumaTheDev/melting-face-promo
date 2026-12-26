@@ -25,7 +25,10 @@ INTRO = INTROS.get(TAG, '')
 
 # (title, test on file name, columns, shown width): sized for a phone (~360 px wide)
 SECTIONS = [
-    ('Loading screen, widescreen 4K', lambda n: '-loading-' in n, 2, 165),
+    ('Loading screen, widescreen 4K', lambda n: '-loading-' in n and '-4K.' in n, 2, 165),
+    ('Loading screen, upright 9:16', lambda n: '-loading-' in n and '-upright-' in n, 3, 110),
+    ('Loading screen, square', lambda n: '-loading-' in n and '-square-' in n, 3, 110),
+    ('Loading screen, portrait 4:5', lambda n: '-loading-' in n and '-portrait-' in n, 3, 110),
     ('NFT market screens', lambda n: n.startswith('market-'), 3, 110),
     ('Memecoin Maker screens', lambda n: n.startswith('mm-'), 3, 110),
     ('Videos', lambda n: n.endswith('.mp4'), 3, 110),

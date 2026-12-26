@@ -106,6 +106,11 @@ static float fbm(float x, float y) { float s = 0, a = .5f; for (int i = 0; i < 5
 static void smoke(float x, float y, float *f, float *qx) { float a = 2 * PI * T, R = .075f, c = R * cosf(a), s = R * sinf(a);
   float q = fbm(x + c, y + s), r = fbm(x + 3.1f - s, y + 1.7f + c); *f = fbm(x + 1.8f * q + .6f * s, y + 1.8f * r - .6f * c); *qx = q; }
 
+// the tilted melting faces behind the PnL cards (Potential src/launchpad/pnl-dog.js, faces()), sliding one step along their own diagonal a loop
+static float faces(float x, float y, float step) { x = x / step + .5f * T; y = y / step + T; float i = floorf(y + .5f), j = floorf(x - .5f * i + .5f), u = x - .5f * i - j, v = y - i; int k = ((int)(2 * j) % 5 + 5) % 5; float a = (k - 2) * .09f, c = cosf(a), n = sinf(a), z = 190 / 120.f;
+  return samp(&TL, (u * c + v * n) * z + .5f, (v * c - u * n) * z + .5f, log2f(1024 * z / step) - .3f); }
+static V rgb(float r, float g, float b) { V o; float *q = &o.x, c[3] = {r, g, b}; for (int k = 0; k < 3; k++) { float x = clampf(c[k], 0, 255); int n = x; q[k] = n > 254 ? 1 : LIN[n] + (LIN[n + 1] - LIN[n]) * (x - n); } return o; }
+
 static void blur(float *a, int w, int h, int r) { float *b = malloc(w * h * 4); for (int pass = 0; pass < 3; pass++) {
     for (int y = 0; y < h; y++) { float s = 0; for (int x = -r; x <= r; x++) s += a[y * w + (x < 0 ? 0 : x >= w ? w - 1 : x)]; for (int x = 0; x < w; x++) { b[y * w + x] = s / (2 * r + 1); int p = x + r + 1, q = x - r; s += a[y * w + (p >= w ? w - 1 : p)] - a[y * w + (q < 0 ? 0 : q)]; } }
     for (int x = 0; x < w; x++) { float s = 0; for (int y = -r; y <= r; y++) s += b[(y < 0 ? 0 : y >= h ? h - 1 : y) * w + x]; for (int y = 0; y < h; y++) { a[y * w + x] = s / (2 * r + 1); int p = y + r + 1, q = y - r; s += b[(p >= h ? h - 1 : p) * w + x] - b[(q < 0 ? 0 : q) * w + x]; } } } free(b); }
@@ -116,16 +121,18 @@ int main(int c, char **v) {
   uint8_t *tb = malloc(1024 * 1024 + 512 * 512 + 2048 * 256); FILE *f = fopen(v[5], "rb"); if (!f || !fread(tb, 1, 1024 * 1024 + 512 * 512 + 2048 * 256, f)) return 1; fclose(f); TL = tex(tb, 1024, 1024); TG = tex(tb + 1024 * 1024, 512, 512); TS = tex(tb + 1024 * 1024 + 512 * 512, 2048, 256);
   int sw = W / 4, sh = H / 4, hw = W / 8, hh = H / 8; float *img = malloc(W * H * 16), *sm = malloc(sw * sh * 4), *sq = malloc(sw * sh * 4), *h1 = malloc(hw * hh * 4), *h2 = malloc(hw * hh * 4); uint8_t *out = malloc(W * H * 3);
   for (int fr = only < 0 ? 0 : only; fr < (only < 0 ? N : only + 1); fr++) {
-    T = fr / (float)N; float s1 = sinf(2 * PI * T), c1 = cosf(2 * PI * T); Phone P[3]; int np = 1; float D = 5, zoom = .84f; int light = 0; float sx = 0; V cA = v3(.03f, .12f, .5f), cB = v3(0, .5f, 1), cG = v3(.15f, .45f, 1); // the advert's blue
-    switch (var) {
+    T = fr / (float)N; float s1 = sinf(2 * PI * T), c1 = cosf(2 * PI * T); Phone P[3]; int np = 1; float D = 5, zoom = .84f; int light = 0, wall = 0; float sx = 0, need = .53f, A = W / (float)H, U = fminf(W, H), off = A > 1.3f ? .92f : A > .7f ? .56f : .42f; /* need: the group's width, in heights */ V cA = v3(.03f, .12f, .5f), cB = v3(0, .5f, 1), cG = v3(.15f, .45f, 1); // the advert's blue
+    switch (var == 8 ? 0 : var == 9 ? 7 : var == 10 ? 5 : var == 11 ? 4 : var) {
       case 0: P[0] = place(-27 + 3.5f * s1, 9 + 1.5f * c1, 17 + 1.0f * c1, v3(0, .018f * s1, 0), 1); zoom = .80f; break;                         // tilted, like the picture
       case 1: P[0] = place(4 * s1, 2 * c1, 0, v3(0, .012f * s1, 0), 1); zoom = .84f; sx = 210; break;   // straight on
       case 2: P[0] = place(-360 * T, 5, 7, v3(0, .015f * s1, 0), 1); sx = 90; zoom = .80f; cA = v3(.01f, .15f, .24f); cB = v3(0, .62f, .78f); cG = v3(.06f, .60f, .82f); break;                     // full turn
-      case 3: P[0] = place(-30 + 3 * s1, -47 + 1.5f * c1, 26, v3(0, .02f, 0), 1); D = 2.7f; zoom = 1.03f; sx = 34; break; // lying back
-      case 4: np = 3; P[0] = place(3 * s1, 2, 0, v3(0, .012f * s1, .25f), 1); P[1] = place(34 + 2 * s1, 3, -5, v3(-.92f, .012f * c1, -.75f), .62f); P[2] = place(-34 + 2 * s1, 3, 5, v3(.92f, -.012f * c1, -.75f), .62f); zoom = .76f; cA = v3(.01f, .15f, .24f); cB = v3(0, .62f, .78f); cG = v3(.06f, .60f, .82f); sx = 168; break; // three
+      case 3: P[0] = place(-30 + 3 * s1, -47 + 1.5f * c1, 26, v3(0, .02f, 0), 1); D = 2.7f; zoom = 1.03f; sx = 34; need = .88f; break; // lying back
+      case 4: np = 3; P[0] = place(3 * s1, 2, 0, v3(0, .012f * s1, .25f), 1); P[1] = place(34 + 2 * s1, 3, -5, v3(-off, .012f * c1, -.75f), .62f); P[2] = place(-34 + 2 * s1, 3, 5, v3(off, -.012f * c1, -.75f), .62f); zoom = .76f; cA = v3(.01f, .15f, .24f); cB = v3(0, .62f, .78f); cG = v3(.06f, .60f, .82f); sx = 168; need = A > 1.3f ? 1.17f : A > .7f ? .86f : .74f; break; // three
       case 5: light = 1; P[0] = place(27 - 3.5f * s1, 9 + 1.5f * c1, -16 - 1.0f * c1, v3(0, .018f * s1, 0), 1); zoom = .80f; sx = 112; break; // brand cyan
-      case 6: P[0] = place(-34 + 3 * s1, 24 + 2 * c1, 36 + 1.2f * c1, v3(0, .012f * s1, 0), 1); D = 3; zoom = .82f; cA = v3(.12f, .13f, .15f); cB = v3(.5f, .57f, .62f); cG = v3(.30f, .38f, .45f); sx = 182; break; // wide, silver smoke
-      default: np = 2; P[0] = place(-24 + 3 * s1, 6, 10, v3(-.44f, -.02f + .014f * s1, .2f), 1); P[1] = place(180 + 26 + 3 * s1, 6, 12, v3(.46f, .04f - .014f * s1, -.25f), .95f); zoom = .74f; sx = 105; break; } // front and back
+      case 6: P[0] = place(-34 + 3 * s1, 24 + 2 * c1, 36 + 1.2f * c1, v3(0, .012f * s1, 0), 1); D = 3; zoom = .82f; cA = v3(.12f, .13f, .15f); cB = v3(.5f, .57f, .62f); cG = v3(.30f, .38f, .45f); sx = 182; need = .67f; break; // wide, silver smoke
+      default: np = 2; P[0] = place(-24 + 3 * s1, 6, 10, v3(-.44f, -.02f + .014f * s1, .2f), 1); P[1] = place(180 + 26 + 3 * s1, 6, 12, v3(.46f, .04f - .014f * s1, -.25f), .95f); zoom = .74f; sx = 105; need = .88f; if (A < .7f) { need = .62f; P[0].pos.x = -.17f; P[0].pos.y += .36f; P[1].pos.x = .17f; P[1].pos.y -= .38f; } break; } // front and back
+    if (var > 7) { wall = var == 10 ? 2 : var == 9 ? 3 : 1; light = wall != 2; cG = v3(.06f, .60f, .82f); } // the PnL cards' faces: 1 dark on cyan, 2 cyan on night, 3 white on cyan
+    zoom *= fminf(1, .90f * A / need);
     ACC = light ? hex(0x22e4ff) : mul(cG, .38f); // dimmer than the glow behind, so the metal edge stands out
     float F = zoom * H * D / 1.5f; PXCSS = 402 / (2 * (HW - BZ)) * D / F; V o = v3(0, 0, D); memset(img, 0, W * H * 16);
     #pragma omp parallel for schedule(dynamic, 8)
@@ -138,20 +145,25 @@ int main(int c, char **v) {
     free(edge);
     #pragma omp parallel for
     for (int y = 0; y < hh; y++) for (int x = 0; x < hw; x++) { float s = 0; for (int j = 0; j < 8; j += 2) for (int i = 0; i < 8; i += 2) s += img[4 * ((y * 8 + j) * W + x * 8 + i) + 3]; h1[y * hw + x] = h2[y * hw + x] = s / 16; }
-    blur(h1, hw, hh, hw / 60); blur(h2, hw, hh, hw / 11);
+    int bu = U / 8 * 16 / 9; blur(h1, hw, hh, bu / 60); blur(h2, hw, hh, bu / 11);
     #pragma omp parallel for schedule(dynamic, 4)
-    for (int y = 0; y < sh; y++) for (int x = 0; x < sw; x++) smoke((x + .5f) / sw * 3.2f + sx, (1 - (y + .5f) / sh) * 1.8f, sm + y * sw + x, sq + y * sw + x);
-    for (int i = 0; i < (light ? 0 : 420); i++) { // the advert's drifting stars, on closed paths
+    for (int y = 0; y < sh; y++) for (int x = 0; x < sw; x++) if (!wall) smoke((x + .5f) * 4 / U * 1.8f + sx, (H - (y + .5f) * 4) / U * 1.8f, sm + y * sw + x, sq + y * sw + x);
+    for (int i = 0; i < (light || wall ? 0 : 420); i++) { // the advert's drifting stars, on closed paths
       #define RN(k) ((hs(i, k, 77) & 0xffff) / 65536.f)
-      float dep = 3 + 8 * RN(3), cx = (RN(1) * 1.1f - .05f) * W + sinf(2 * PI * (T + RN(4))) * .035f * H / dep * 4, cy = (RN(2) * 1.1f - .05f) * H + cosf(2 * PI * (T + RN(5))) * .03f * H / dep * 4, rad = (.012f + RN(6) * .03f) * H / dep * .8f, am = 1.1f * ss(11, 8, dep) * (.8f + .2f * sinf(2 * PI * (T * 2 + RN(7)))); if (rad < 1.2f) rad = 1.2f;
+      float dep = 3 + 8 * RN(3), cx = (RN(1) * 1.1f - .05f) * W + sinf(2 * PI * (T + RN(4))) * .035f * U / dep * 4, cy = (RN(2) * 1.1f - .05f) * H + cosf(2 * PI * (T + RN(5))) * .03f * U / dep * 4, rad = (.012f + RN(6) * .03f) * U / dep * .8f, am = 1.1f * ss(11, 8, dep) * (.8f + .2f * sinf(2 * PI * (T * 2 + RN(7)))); if (rad < 1.2f) rad = 1.2f;
       V k = RN(8) < .45f ? v3(.35f, .75f, 1) : RN(8) < .8f ? v3(.6f, .85f, 1) : v3(1, 1, 1);
       for (int y = fmaxf(0, cy - rad); y <= fminf(H - 1, cy + rad); y++) for (int x = fmaxf(0, cx - rad); x <= fminf(W - 1, cx + rad); x++) { float d = 1 - ss(0, 1, hypotf(x - cx, y - cy) / rad); float *q = img + 4 * (y * W + x), w = d * d * am * (1 - q[3]); q[0] += k.x * w; q[1] += k.y * w; q[2] += k.z * w; } }
     #pragma omp parallel for schedule(static)
     for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
       float X = (x + .5f) / 4 - .5f, Y = (y + .5f) / 4 - .5f, f = at(sm, sw, sh, X, Y), qx = at(sq, sw, sh, X, Y), hx = x / 8.f - .5f, hy = y / 8.f - .5f, a1 = at(h1, hw, hh, hx, hy), a2 = at(h2, hw, hh, hx, hy);
-      float u = ((x + .5f) / W - .5f) * 1.78f, vv = (y + .5f) / H - .5f, d2 = u * u + vv * vv, vig = 1 - .5f * ss(.35f, 1.05f, sqrtf(d2)), s1a = ss(.4f, .95f, f), s2a = ss(.65f, 1.05f, f + qx * .25f); V col;
-      if (!light) { col = add(v3(.006f, .008f, .02f), add(mul(cA, s1a * .38f), mul(cB, s2a * .22f))); col = add(col, mul(cG, expf(-d2 * 7) * .30f + a2 * .08f + a1 * a1 * .05f)); col = mul(col, vig); }
-      else { col = mix(hex(0x0aa3c4), hex(0x22e4ff), clampf(expf(-d2 * 2.2f) + .15f, 0, 1)); col = mix(col, v3(1, 1, 1), s1a * .62f); col = mul(col, 1 - .45f * clampf(at(h1, hw, hh, hx - hw * .012f, hy - hh * .03f), 0, 1) - .15f * a2); }
+      float u = (x + .5f - W / 2.f) / U, vv = ((y + .5f) / H - .5f) * (H > W ? 1.2f : 1), d2 = u * u + vv * vv, vig = 1 - .5f * ss(.35f, 1.05f, sqrtf(d2)), s1a = ss(.4f, .95f, f), s2a = ss(.65f, 1.05f, f + qx * .25f); V col;
+      if (wall) { float m = faces(x + .5f - W / 2.f, y + .5f - H / 2.f, U * 190 / 1080), gw = clampf(1 - sqrtf(d2) / (wall == 2 ? .82f : .62f), 0, 1), q = clampf(((x + .5f) / W + (y + .5f) / H) * .5f, 0, 1), r, g, b;
+        if (wall == 2) { r = 4 + 27 * m * .20f; g = 8 + 188 * m * .20f; b = 15 + 217 * m * .20f; float k = gw * .60f; r += (31 - r) * k; g += (196 - g) * k; b += (232 - b) * k; col = rgb(r, g, b); }
+        else { float k = q < .55f ? q / .55f : (q - .55f) / .45f; if (q < .55f) r = 53 - 22 * k, g = 214 - 18 * k, b = 247 - 15 * k; else r = 31 - 21 * k, g = 196 - 69 * k, b = 232 - 69 * k;
+          if (wall == 1) m *= .20f, r += (4 - r) * m, g += (60 - g) * m, b += (82 - b) * m; else m *= .42f, r += (255 - r) * m, g += (255 - g) * m, b += (255 - b) * m;
+          k = gw * .30f; r += (255 - r) * k; g += (255 - g) * k; b += (255 - b) * k; col = mul(rgb(r, g, b), 1 - .50f * clampf(at(h1, hw, hh, hx - U / 8 * .02f, hy - U / 8 * .035f), 0, 1) - .04f * a2); } }
+      else if (!light) { col = add(v3(.006f, .008f, .02f), add(mul(cA, s1a * .38f), mul(cB, s2a * .22f))); col = add(col, mul(cG, expf(-d2 * 7) * .30f + a2 * .08f + a1 * a1 * .05f)); col = mul(col, vig); }
+      else { col = mix(hex(0x0aa3c4), hex(0x22e4ff), clampf(expf(-d2 * 2.2f) + .15f, 0, 1)); col = mix(col, v3(1, 1, 1), s1a * .62f); col = mul(col, 1 - .45f * clampf(at(h1, hw, hh, hx - U / 8 * .02f, hy - U / 8 * .03f), 0, 1) - .15f * a2); }
       float *q = img + 4 * (y * W + x); float a = q[3]; col = add(mul(col, 1 - a), v3(q[0], q[1], q[2]));
       float *C = &col.x, di = (hs(x, y, 9) & 0xffff) / 65536.f; uint8_t *p = out + 3 * (y * W + x); for (int k = 0; k < 3; k++) { float z = C[k]; if (z > .8f) z = .8f + .2f * (1 - expf(-(z - .8f) / .2f)); p[k] = clampf(srgb(z < 0 ? 0 : z) * 255 + di, 0, 255); } }
     fwrite(out, 1, W * H * 3, stdout); fflush(stdout); }
