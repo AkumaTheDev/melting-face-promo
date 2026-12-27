@@ -8,7 +8,7 @@ item share a thumbnail; videos give a frame read straight from the release with 
 then rewrites the release notes as tables of thumbnails, each linking to the full file.
 Commit + push gallery/thumbs so the notes can show them (raw.githubusercontent.com).
 """
-import io, json, os, re, subprocess, sys, urllib.request
+import io, json, os, re, shutil, subprocess, sys, urllib.request
 from PIL import Image
 
 REPO = 'AkumaTheDev/melting-face-promo'
@@ -27,6 +27,7 @@ INTRO = INTROS.get(TAG, '')
 
 # (title, test on file name, columns, shown width): sized for a phone (~360 px wide)
 SECTIONS = [
+    ('NEW: the coin launcher, every option', lambda n: re.match(r'MeltingFace-cyan-1(4[1-9]|[5-9]\d)-', n), 3, 110),
     ('Solid cyan posts', lambda n: n.startswith('MeltingFace-cyan-'), 3, 110),
     ('New: social images on cyan, real screens', lambda n: '-social-cyan-' in n, 2, 165),
     ('New: loading screen, still phone, cyan smoke', lambda n: '-7-cyan-smoke' in n, 2, 165),
@@ -102,10 +103,15 @@ def main():
                 if not os.path.exists(tp):
                     print('thumb', k, flush=True)
                     make_thumb(g[0], width * TW, tp)
+                img, name = RAW + thumb, k.replace('MeltingFace-', '').replace('melting-face-', '')
+                cy = re.match(r'MeltingFace-cyan-(\d+)-', k)
+                if cy:  # short thumbnail names: 190 designs have to fit GitHub's 125,000 characters a page
+                    os.makedirs(os.path.join(HERE, 't'), exist_ok=True)
+                    shutil.copyfile(tp, os.path.join(HERE, 't', cy[1] + '.jpg'))
+                    img, name = RAW.replace('gallery/thumbs/', 'gallery/t/') + cy[1] + '.jpg', cy[1]
                 big = g[0] if '-loading-' in k else g[-1]  # those GIFs are ~300 MB: a tap opens the MP4
-                links = ' · '.join(f'<a href="{a["url"]}">{label_of(a["name"], k)}</a>' for a in reversed(g))
-                name = k.replace('MeltingFace-', '').replace('melting-face-', '')
-                out.append(f'<td align="center" valign="top"><a href="{big["url"]}"><img src="{RAW}{thumb}" width="{width}"></a>'
+                links = ' · '.join(f'<a href="{a["url"]}">{label_of(a["name"], k).replace("2160x2160", "square").replace("2160x2700", "4:5")}</a>' for a in reversed(g))
+                out.append(f'<td align="center" valign="top"><a href="{big["url"]}"><img src="{img}" width="{width}"></a>'
                            f'<br><sub><b>{name}</b><br>{links}</sub></td>')
             out.append('</tr>')
         out += ['</table>', '']

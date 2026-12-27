@@ -44,10 +44,12 @@ class C:
         s.im.paste(Image.new('RGB',s.im.size,col),(0,0),m)
     def face(s,x,y,z,col,rot=0):
         z=int(z*s.S); L=LOGO.resize((z,z),Image.LANCZOS).rotate(rot,Image.BICUBIC); s.im.paste(Image.new('RGB',(z,z),col),(int(x*s.W-z/2),int(y*s.H-z/2)),L)
-CROP={'pnl':('trader2',(24,905,1176,1615)),'holds':('holders',(30,150,1180,1225)),'lchart':('coin-launchy',(16,1010,1184,1550)),'cchart':('coin-cuit',(16,1010,1184,1550)),'schart':('coin-strk',(16,615,1184,1155)),'lstats':('coin-launchy',(30,715,1170,1000)),'sstats':('coin-strk',(30,275,1170,600)),'chart':('coin',(16,1060,1184,1612)),'stats':('coin',(38,1618,1162,1934)),'price':('coin',(38,718,1162,1048)),'banner':('coin',(36,276,1164,698)),'memes':('markets',(24,378,1176,1184)),'majors':('markets',(24,1188,1176,1766)),
+CROP={'mform':('mk-form',(48,150,1152,950)),'msupply':('mk-form',(48,945,1152,1250)),'mpair':('mk-pair',(48,480,1152,1585)),'mcap':('mk-form',(48,1450,1152,1625)),'mcurves':('mk-rocket',(48,575,1152,1205)),'mfee':('mk-fees',(48,1075,1152,1245)),'msnipe':('mk-fees',(48,1240,1152,1420)),'mwallets':('mk-fees',(48,1418,1152,1838)),'mopts':('mk-fees',(48,1075,1152,1838)),'mbuy':('mk-buy',(48,150,1152,1300)),'msum':('mk-buy',(48,860,1152,1110)),
+ 'pnl':('trader2',(24,905,1176,1615)),'holds':('holders',(30,150,1180,1225)),'lchart':('coin-launchy',(16,1010,1184,1550)),'cchart':('coin-cuit',(16,1010,1184,1550)),'schart':('coin-strk',(16,615,1184,1155)),'lstats':('coin-launchy',(30,715,1170,1000)),'sstats':('coin-strk',(30,275,1170,600)),'chart':('coin',(16,1060,1184,1612)),'stats':('coin',(38,1618,1162,1934)),'price':('coin',(38,718,1162,1048)),'banner':('coin',(36,276,1164,698)),'memes':('markets',(24,378,1176,1184)),'majors':('markets',(24,1188,1176,1766)),
  'swapbox':('swap',(72,306,1128,1174)),'whale1':('whales',(38,150,1162,672)),'whale2':('whales',(38,698,1162,1221)),'whale3':('whales',(38,1246,1162,1769)),'trades':('coin-lower',(30,194,1180,1040)),'news':('home-low',(36,1155,1168,2125)),'logins':('profile',(60,270,1140,1555)),'top3':('board',(50,310,1160,846)),'top6':('board',(50,310,1160,1380))}
 SRCDIR='/tmp/claude-0/s/634631420928/scratchpad/cap2/shots/'; SRC={'coin':SRCDIR+'coin24.png','markets':SRCDIR+'markets24.png','swap':SRCDIR+'swap.png','whales':SRCDIR+'whales.png','board':SRCDIR+'board30.png'}
 for f in sorted(os.listdir(SRCDIR)):
+    if f.startswith('mk-'): SRC[f[:-4]]=SRCDIR+f   # the coin launcher, every step
     if f.startswith('x-') and f[2:-4] in json.load(open('use.json')): SRC[f[2:-4]]=SRCDIR+f
 # ---- layouts: each works in square, 4:5 and 9:16
 def side(c,s,t,p='L'):                                  # words beside a tilted phone (above it when tall)
@@ -75,6 +77,8 @@ def cardy(c,s,t):                                       # one real piece of the 
     k,b=CROP[s]; a=(b[3]-b[1])/(b[2]-b[0]); w=min(.88,.56*c.tall/a); hh=a*w/c.tall; m=.59; c.card(k,b,.5,m,w); c.text(t,.06,m-hh/2-.045,.88,.15,va='b',mh=m-hh/2-.045-.06); c.brand(.06,min(.94,m+hh/2+.085),.055)
 def tiltcard(c,s,t):
     k,b=CROP[s]; c.card(k,b,.53,.66,1.04,rot=8); c.text(t,.07,.075,.84,.16); c.brand(.93,.945,.045,al='r')
+def tilt2(c,s,t):                                       # a tilted card that stays whole, nothing cut off
+    k,b=CROP[s]; c.card(k,b,.5,.62,.86,rot=6); c.text(t,.07,.075,.84,.16); c.brand(.93,.93,.045,al='r')
 def stack(c,s,t):                                       # three real cards stepped down the picture
     n=len(s); c.text(t,.07,.065,.86,.125,mh=.17)
     for i,x in enumerate(s): k,b=CROP[x]; c.card(k,b,(.42,.5,.58)[i],(.44,.64,.84)[i] if n==3 else (.48,.78)[i],.74,rot=0,r=.05)
@@ -89,8 +93,8 @@ def corner(c,s,t,p='dg'):                               # phone cut by the corne
     h=c.text(t,.07,.93,.86,.15,va='b',mh=.20); q=1.08*min(1.2,c.tall**.6); c.phone(s,p,.42,.93-h-.05-q/2/c.tall,q); 
 def two(c,s,t):                                         # card in front of a phone
     a,b=s; k,bx=CROP[b]; c.phone(a,'front',.72,.52,.94*min(1.15,c.tall**.6)); c.card(k,bx,.40,.66,.66,rot=0); c.text(t,.07,.08,.33,.12); c.brand(.07,.95,.045)
-LAY={f.__name__:f for f in (side,sideR,rise,drop,macro,lie,behind,duo,trio,cardy,tiltcard,stack,wall,faceback,corner,two)}
-EDGE=dict(side='bl',sideR='tr',rise='tr',drop='lm',macro='tr',lie='tr',behind='tr',duo='tr',trio='tl',cardy='tr',tiltcard='tr',stack='tr',wall='lm',faceback='tr',corner='rm',two='tl')
+LAY={f.__name__:f for f in (side,sideR,rise,drop,macro,lie,behind,duo,trio,cardy,tiltcard,tilt2,stack,wall,faceback,corner,two)}
+EDGE=dict(side='bl',sideR='tr',rise='tr',drop='lm',macro='tr',lie='tr',behind='tr',duo='tr',trio='tl',cardy='tr',tiltcard='tr',tilt2='tr',stack='tr',wall='lm',faceback='tr',corner='rm',two='tl')
 SIZES={'square':(2160,2160),'portrait':(2160,2700),'story':(2160,3840)}
 def job(a):
     n,(ft,l,s,t,*p),z,k,out=a; W,H=SIZES[z]; c=C(int(W*k),int(H*k),ft,edge=EDGE[l])
