@@ -44,12 +44,13 @@ class C:
         s.im.paste(Image.new('RGB',s.im.size,col),(0,0),m)
     def face(s,x,y,z,col,rot=0):
         z=int(z*s.S); L=LOGO.resize((z,z),Image.LANCZOS).rotate(rot,Image.BICUBIC); s.im.paste(Image.new('RGB',(z,z),col),(int(x*s.W-z/2),int(y*s.H-z/2)),L)
-CROP={'mform':('mk-form',(48,150,1152,950)),'msupply':('mk-form',(48,945,1152,1250)),'mpair':('mk-pair',(48,480,1152,1585)),'mcap':('mk-form',(48,1450,1152,1625)),'mcurves':('mk-rocket',(48,575,1152,1205)),'mfee':('mk-fees',(48,1075,1152,1245)),'msnipe':('mk-fees',(48,1240,1152,1420)),'mwallets':('mk-fees',(48,1418,1152,1838)),'mopts':('mk-fees',(48,1075,1152,1838)),'mbuy':('mk-buy',(48,150,1152,1300)),'msum':('mk-buy',(48,860,1152,1110)),
+CROP={'mform':('mk-empty',(48,150,1152,950)),'msupply':('mk-empty',(48,945,1152,1250)),'mpair':('mk-pair',(48,480,1152,1585)),'mcap':('mk-empty',(48,1450,1152,1625)),'mcurves':('mk-rocket',(48,575,1152,1205)),'mfee':('mk-curve',(48,1205,1152,1365)),'msnipe':('mk-curve',(48,1370,1152,1545)),'mopts':('mk-curve',(48,1205,1152,1545)),
  'pnl':('trader2',(24,905,1176,1615)),'holds':('holders',(30,150,1180,1225)),'lchart':('coin-launchy',(16,1010,1184,1550)),'cchart':('coin-cuit',(16,1010,1184,1550)),'schart':('coin-strk',(16,615,1184,1155)),'lstats':('coin-launchy',(30,715,1170,1000)),'sstats':('coin-strk',(30,275,1170,600)),'chart':('coin',(16,1060,1184,1612)),'stats':('coin',(38,1618,1162,1934)),'price':('coin',(38,718,1162,1048)),'banner':('coin',(36,276,1164,698)),'memes':('markets',(24,378,1176,1184)),'majors':('markets',(24,1188,1176,1766)),
  'swapbox':('swap',(72,306,1128,1174)),'whale1':('whales',(38,150,1162,672)),'whale2':('whales',(38,698,1162,1221)),'whale3':('whales',(38,1246,1162,1769)),'trades':('coin-lower',(30,194,1180,1040)),'news':('home-low',(36,1155,1168,2125)),'logins':('profile',(60,270,1140,1555)),'top3':('board',(50,310,1160,846)),'top6':('board',(50,310,1160,1380))}
 SRCDIR='/tmp/claude-0/s/634631420928/scratchpad/cap2/shots/'; SRC={'coin':SRCDIR+'coin24.png','markets':SRCDIR+'markets24.png','swap':SRCDIR+'swap.png','whales':SRCDIR+'whales.png','board':SRCDIR+'board30.png'}
 for f in sorted(os.listdir(SRCDIR)):
-    if f.startswith('mk-'): SRC[f[:-4]]=SRCDIR+f   # the coin launcher, every step
+    if f.startswith('mk-') and f[3:-4] in ('empty','pair','supply','curve','rocket'):   # never the filled-in form
+        SRC[f[:-4]]=SRCDIR+f   # the coin launcher, every step
     if f.startswith('x-') and f[2:-4] in json.load(open('use.json')): SRC[f[2:-4]]=SRCDIR+f
 # ---- layouts: each works in square, 4:5 and 9:16
 def side(c,s,t,p='L'):                                  # words beside a tilted phone (above it when tall)

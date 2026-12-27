@@ -17,7 +17,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 THUMBS = os.path.join(HERE, 'thumbs')
 RAW = f'https://raw.githubusercontent.com/{REPO}/main/gallery/thumbs/'
 INTROS = {
-    'cyan-2026-12-27': 'Social images for the whole schizod.io/mm app on solid cyan with the giant melting face. '
+    'graphics-2026-12-27': 'Solid cyan graphics for the coin launcher and the rest of schizod.io/mm: no phones, no screenshots. Tap a size.\n\n[The phone screen set is here](https://github.com/AkumaTheDev/melting-face-promo/releases/tag/cyan-2026-12-27)',
+    'cyan-2026-12-27': '**[NEW: graphics with no phone screens](https://github.com/AkumaTheDev/melting-face-promo/releases/tag/graphics-2026-12-27)**\n\nSocial images for the whole schizod.io/mm app on solid cyan with the giant melting face. '
                        'Each one comes as a square (2160x2160) and a 4:5 post (2160x2700): tap the size you want.',
     'brand-2026-12-19': '**[NEW: the big solid cyan set, square and 4:5](https://github.com/AkumaTheDev/melting-face-promo/releases/tag/cyan-2026-12-27)**\n\nProfile pictures (4000x4000), cover photos (6000x2000) and launch adverts (max 20 s).',
     'screen-captures': 'Real screens of the live site, captured at phone size (500 CSS px wide, 2x or 3x). '
@@ -27,6 +28,8 @@ INTRO = INTROS.get(TAG, '')
 
 # (title, test on file name, columns, shown width): sized for a phone (~360 px wide)
 SECTIONS = [
+    ('Coin launcher', lambda n: re.match(r'MeltingFace-graphic-(0\d|1[0-2])-', n), 2, 165),
+    ('Trading, traders and the rest of the app', lambda n: '-graphic-' in n, 2, 165),
     ('NEW: the coin launcher, every option', lambda n: re.match(r'MeltingFace-cyan-1(4[1-9]|[5-9]\d)-', n), 3, 110),
     ('Solid cyan posts', lambda n: n.startswith('MeltingFace-cyan-'), 3, 110),
     ('New: social images on cyan, real screens', lambda n: '-social-cyan-' in n, 2, 165),
@@ -105,10 +108,11 @@ def main():
                     make_thumb(g[0], width * TW, tp)
                 img, name = RAW + thumb, k.replace('MeltingFace-', '').replace('melting-face-', '')
                 cy = re.match(r'MeltingFace-cyan-(\d+)-', k)
+                v = 'b' if cy and 141 <= int(cy[1]) <= 190 else ''  # new name, so no phone shows the old picture
                 if cy:  # short thumbnail names: 190 designs have to fit GitHub's 125,000 characters a page
                     os.makedirs(os.path.join(HERE, 't'), exist_ok=True)
-                    shutil.copyfile(tp, os.path.join(HERE, 't', cy[1] + '.jpg'))
-                    img, name = RAW.replace('gallery/thumbs/', 'gallery/t/') + cy[1] + '.jpg', cy[1]
+                    shutil.copyfile(tp, os.path.join(HERE, 't', cy[1] + v + '.jpg'))
+                    img, name = RAW.replace('gallery/thumbs/', 'gallery/t/') + cy[1] + v + '.jpg', cy[1]
                 big = g[0] if '-loading-' in k else g[-1]  # those GIFs are ~300 MB: a tap opens the MP4
                 links = ' · '.join(f'<a href="{a["url"]}">{label_of(a["name"], k).replace("2160x2160", "square").replace("2160x2700", "4:5")}</a>' for a in reversed(g))
                 out.append(f'<td align="center" valign="top"><a href="{big["url"]}"><img src="{img}" width="{width}"></a>'
