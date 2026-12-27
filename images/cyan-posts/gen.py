@@ -17,7 +17,8 @@ def cut(scr,pose):
 class C:
     def __init__(s,W,H,font='normal',bg=CY,edge='tr'):
         s.font=font; s.W,s.H=W,H; s.S=min(W,H); s.im=Image.new('RGB',(W,H),bg); s.tall=H/W; k=W/H
-        x,y={'tr':(.95,.07*k),'tl':(.05,.07*k),'br':(.95,1-.12*k),'bl':(.05,1-.12*k),'r':(1.0,.5),'l':(0,.5)}[edge]; s.face(x,y,.98,TONE)   # the giant melting face running off an edge
+        # the giant melting face runs off an edge, but BOTH EYES ALWAYS SHOW (they sit at x .26-.38 and .62-.75, y .10-.43 of the mark)
+        x,y,z={'tr':(.755,.41*k,.88),'tl':(.245,.41*k,.88),'bl':(.245,1-.40*k,.88),'lm':(.18,.55,.62),'rm':(.82,.62,.62)}[edge]; s.face(x,y,z,TONE)
     def phone(s,scr,pose,x,y,h,dim=0):
         """centre x,y as parts of W,H; h = height as part of S"""
         i=Image.open(cut(scr,pose)); H=int(h*s.S); i=i.resize((max(1,int(i.width*H/i.height)),H),Image.LANCZOS); s.im.paste(i.convert('RGB'),(int(x*s.W-i.width/2),int(y*s.H-H/2)),i.getchannel('A'))
@@ -58,7 +59,7 @@ def sideR(c,s,t,p='R'):
 def rise(c,s,t):                                        # front phone coming up from the bottom edge
     h=c.text(t,.5,.075,.86,.15,al='c'); q=1.38 if c.tall<1.5 else 1.75; c.phone(s,'front',.5,.075+h+.055+q/2/c.tall,q); 
 def drop(c,s,t):                                        # hanging from the top edge, words under it
-    q=1.38 if c.tall<1.5 else 1.75; h=c.text(t,.5,.90,.86,.15,al='c',va='b'); c.phone(s,'front',.5,.90-h-.055-q/2/c.tall,q); c.brand(.5,.95,.045,al='c')
+    q=1.38 if c.tall<1.5 else 1.75; h=c.text(t,.5,.90,.86,.15,al='c',va='b'); c.phone(s,'front',.69,.90-h-.055-q/2/c.tall,q); c.brand(.5,.95,.045,al='c')
 def macro(c,s,t,p='up'):                                # huge, running off the bottom and right edges, words above
     h=c.text(t,.07,.07,.86,.15,mh=.22); q=1.75*min(1.25,c.tall**.6); c.phone(s,p,.60,.07+h+.05+q/2/c.tall,q)
 def lie(c,s,t,p='lay'):
@@ -83,13 +84,13 @@ def wall(c,s,t):                                        # a slanted wall of phon
         for row in range(4): c.phone(s[(col*2+row)%len(s)],'rr',.62+col*.36*1-row*.085,-.02+row*.74/c.tall+col*.085,h); n+=1
     c.text(t,.05,.5,.29,.10,va='m'); c.brand(.06,.93,.05,word=False)
 def faceback(c,s,t,p='front'):                          # the melting face huge in white behind the phone
-    h=c.text(t,.5,.945,.88,.075 if c.tall<1.2 else .10,al='c',va='b',mh=.07); q=min(.80*min(1.2,c.tall**.6),(.945-h-.05-.05)*c.tall); c.phone(s,p,.5,.945-h-.05-q/2/c.tall,q)
+    h=c.text(t,.5,.945,.88,.075 if c.tall<1.2 else .10,al='c',va='b',mh=.07); q=min(.80*min(1.2,c.tall**.6),(.945-h-.05-.05)*c.tall); c.phone(s,p,.29,.945-h-.05-q/2/c.tall,q)
 def corner(c,s,t,p='dg'):                               # phone cut by the corner
-    h=c.text(t,.07,.93,.86,.15,va='b',mh=.20); q=1.08*min(1.2,c.tall**.6); c.phone(s,p,.62,.93-h-.05-q/2/c.tall,q); 
+    h=c.text(t,.07,.93,.86,.15,va='b',mh=.20); q=1.08*min(1.2,c.tall**.6); c.phone(s,p,.42,.93-h-.05-q/2/c.tall,q); 
 def two(c,s,t):                                         # card in front of a phone
     a,b=s; k,bx=CROP[b]; c.phone(a,'front',.72,.52,.94*min(1.15,c.tall**.6)); c.card(k,bx,.40,.66,.66,rot=0); c.text(t,.07,.08,.33,.12); c.brand(.07,.95,.045)
 LAY={f.__name__:f for f in (side,sideR,rise,drop,macro,lie,behind,duo,trio,cardy,tiltcard,stack,wall,faceback,corner,two)}
-EDGE=dict(side='bl',sideR='tr',rise='tr',drop='bl',macro='tr',lie='tr',behind='r',duo='tr',trio='tl',cardy='tr',tiltcard='tr',stack='tr',wall='bl',faceback='tr',corner='bl',two='tr')
+EDGE=dict(side='bl',sideR='tr',rise='tr',drop='lm',macro='tr',lie='tr',behind='tr',duo='tr',trio='tl',cardy='tr',tiltcard='tr',stack='tr',wall='lm',faceback='tr',corner='rm',two='tl')
 SIZES={'square':(2160,2160),'portrait':(2160,2700),'story':(2160,3840)}
 def job(a):
     n,(ft,l,s,t,*p),z,k,out=a; W,H=SIZES[z]; c=C(int(W*k),int(H*k),ft,edge=EDGE[l])
