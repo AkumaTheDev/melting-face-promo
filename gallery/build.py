@@ -25,6 +25,7 @@ INTRO = INTROS.get(TAG, '')
 
 # (title, test on file name, columns, shown width): sized for a phone (~360 px wide)
 SECTIONS = [
+    ('New: social images on cyan, real screens', lambda n: '-social-cyan-' in n, 2, 165),
     ('New: loading screen, still phone, cyan smoke', lambda n: '-7-cyan-smoke' in n, 2, 165),
     ('New: schizod.io/mm social images', lambda n: '-social-mm-' in n, 2, 165),
     ('Loading screen, widescreen 4K', lambda n: '-loading-' in n and '-4K.' in n, 2, 165),
@@ -79,8 +80,8 @@ def main():
     assets = json.loads(gh('release', 'view', TAG, '-R', REPO, '--json', 'assets'))['assets']
     groups = {}
     for a in sorted(assets, key=lambda a: a['name']):
-        if '-7-silver-smoke' in a['name']:
-            continue  # redone as 7-cyan-smoke
+        if '-7-silver-smoke' in a['name'] or '-social-mm-' in a['name']:
+            continue  # redone as 7-cyan-smoke and social-cyan
         groups.setdefault(key_of(a['name']), []).append(a)
     placed, out = set(), [INTRO, '']
     for title, test, cols, width in SECTIONS:

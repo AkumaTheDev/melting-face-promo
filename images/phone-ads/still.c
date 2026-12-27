@@ -58,17 +58,17 @@ static V env(V r) { // a dark studio: one big soft box, a strip on the right, ou
   float k = powf(fmaxf(dot(r, norm(v3(-.55f, .62f, .56f))), 0), 9) * 1.5f, s = ss(.80f, .97f, r.x) * .55f * ss(-.9f, .5f, r.y), t = ss(.35f, 1, r.y) * .4f, b = ss(.15f, -.75f, r.z);
   return add(mul(v3(1, 1.01f, 1.04f), .035f + k + s + t), mul(ACC, b * (.42f + .55f * ss(-.7f, .8f, r.y)) + .03f)); }
 static V screen(float px, float py, float W, float H) { // css px, origin top left: the site's own .boot styles
-  if (CUR < NS) { float c[3], v = (py - 50) / (W * SH[CUR][0].h / SH[CUR][0].w), l = log2f(SH[CUR][0].w / W * PXCSS) - .5f; for (int k = 0; k < 3; k++) c[k] = v < .002f ? samp(&SH[CUR][k], .5f, .002f, 3) : v > .998f ? .02f : samp(&SH[CUR][k], px / W, v, l);
+  if (CUR < NS) { float c[3], v = (py - 50) / (W * SH[CUR][0].h / SH[CUR][0].w), l = log2f(SH[CUR][0].w / W * PXCSS) - .5f; for (int k = 0; k < 3; k++) c[k] = v < .002f ? samp(&SH[CUR][k], clampf(px / W, .01f, .99f), .004f, 2) : v > .998f ? .02f : samp(&SH[CUR][k], px / W, v, l);
     float lx = px - W / 2; if (py < 50) { float a = samp(&TS, px / 402, py / 50.25f, log2f(2048 / 402.f * PXCSS) - .3f); for (int k = 0; k < 3; k++) c[k] += (1 - c[k]) * a; }
     float a = clampf(-box2(lx, py - 30, 61, 18, 18) / PXCSS + .5f, 0, 1); for (int k = 0; k < 3; k++) c[k] *= 1 - a;
     V o; float *q = &o.x; for (int k = 0; k < 3; k++) { float x = clampf(c[k], 0, 1) * 255; int n = x; q[k] = n > 254 ? 1 : LIN[n] + (LIN[n + 1] - LIN[n]) * (x - n); } if (a > .5f) { float r = hypotf(lx - 42, py - 30); if (r < 6.5f) o = add(o, mul(v3(.010f, .014f, .03f), 1 + 2 * ss(3, 1, r))); } return o; }
   float ex = (px / W - .5f) / .70711f, ey = (py / H - .42f) / .82024f, g = sqrtf(ex * ex + ey * ey);
-  static const float st[4] = {0, .38f, .70f, 1}; static const int cs[4] = {0x138aa6, 0x0a5670, 0x05303f, 0x03202b}; float c[3]; int i = g < st[1] ? 0 : g < st[2] ? 1 : 2; float f = clampf((g - st[i]) / (st[i + 1] - st[i]), 0, 1);
+  static const float st[4] = {0, .38f, .70f, 1}; static const int cs[4] = {0x2ee9ff, 0x22e4ff, 0x16c6e6, 0x0fa9c9}; float c[3]; int i = g < st[1] ? 0 : g < st[2] ? 1 : 2; float f = clampf((g - st[i]) / (st[i + 1] - st[i]), 0, 1);
   for (int k = 0; k < 3; k++) { float a = cs[i] >> (16 - 8 * k) & 255, b = cs[i + 1] >> (16 - 8 * k) & 255; c[k] = (a + (b - a) * f) / 255; }
-  float br = 1 - .45f * (.5f - .5f * cosf(2 * PI * T * 2)), top = H / 2 - 73.5f, lx = px - W / 2, ly = py - top - 48;
+  float br = 1 - .10f * (.5f - .5f * cosf(2 * PI * T * 2)), top = H / 2 - 73.5f, lx = px - W / 2, ly = py - top - 48;
   float gl = samp(&TG, lx / 192 + .5f, ly / 192 + .5f, 0) * .55f * br, lo = samp(&TL, lx / 96 + .5f, ly / 96 + .5f, log2f(1024 / 96.f * PXCSS) - .35f) * br;
-  const float gc[3] = {34 / 255.f, 228 / 255.f, 1}; for (int k = 0; k < 3; k++) { c[k] += (gc[k] - c[k]) * gl; c[k] += (1 - c[k]) * lo; }
-  float by = py - (top + 115); if (fabsf(by) < 1.6f && fabsf(lx) < 71) { float in = clampf((1 - fabsf(by)) / PXCSS + .5f, 0, 1) * clampf((70 - fabsf(lx)) / PXCSS + .5f, 0, 1), s = T * 4 - floorf(T * 4), x0 = -56 + 196 * (s * s * (3 - 2 * s)), q = lx + 70 - x0; float on = clampf(q / PXCSS + .5f, 0, 1) * clampf((56 - q) / PXCSS + .5f, 0, 1), a = in * (.12f + .88f * on); for (int k = 0; k < 3; k++) c[k] += (1 - c[k]) * a; }
+  const float gc[3] = {34 / 255.f, 228 / 255.f, 1}; for (int k = 0; k < 3; k++) { if (getenv("INKLOGO")) { static const float ik[3] = {4 / 255.f, 18 / 255.f, 26 / 255.f}; c[k] += (ik[k] - c[k]) * lo; } else { c[k] += (1 - c[k]) * gl * .5f; c[k] += (1 - c[k]) * lo; } }
+  float by = py - (top + 115); if (fabsf(by) < 1.6f && fabsf(lx) < 71) { float in = clampf((1 - fabsf(by)) / PXCSS + .5f, 0, 1) * clampf((70 - fabsf(lx)) / PXCSS + .5f, 0, 1), s = T * 4 - floorf(T * 4), x0 = -56 + 196 * (s * s * (3 - 2 * s)), q = lx + 70 - x0; float on = clampf(q / PXCSS + .5f, 0, 1) * clampf((56 - q) / PXCSS + .5f, 0, 1), a = in * (.34f + .66f * on); for (int k = 0; k < 3; k++) c[k] += (1 - c[k]) * a; }
   if (py < 50) { float a = samp(&TS, px / 402, py / 50.25f, log2f(2048 / 402.f * PXCSS) - .3f); for (int k = 0; k < 3; k++) c[k] += (1 - c[k]) * a; }
   if (py > H - 16) { float a = clampf(-box2(lx, py - (H - 10.5f), 69, 2.5f, 2.5f) / PXCSS + .5f, 0, 1) * .9f; for (int k = 0; k < 3; k++) c[k] += (1 - c[k]) * a; }
   float is = box2(lx, py - 30, 61, 18, 18); float a = clampf(-is / PXCSS + .5f, 0, 1); for (int k = 0; k < 3; k++) c[k] *= 1 - a;
@@ -123,10 +123,10 @@ static float at(const float *a, int w, int h, float x, float y) { x = clampf(x, 
 int main(int c, char **v) {
   int var = atoi(v[1]), W = atoi(v[2]), H = atoi(v[3]), N = atoi(v[4]), only = c > 6 ? atoi(v[6]) : -1; for (int i = 0; i < 256; i++) { float x = i / 255.f; LIN[i] = x <= .04045f ? x / 12.92f : powf((x + .055f) / 1.055f, 2.4f); }
   uint8_t *tb = malloc(1024 * 1024 + 512 * 512 + 2048 * 256); FILE *f = fopen(v[5], "rb"); if (!f || !fread(tb, 1, 1024 * 1024 + 512 * 512 + 2048 * 256, f)) return 1; fclose(f); TL = tex(tb, 1024, 1024); TG = tex(tb + 1024 * 1024, 512, 512); TS = tex(tb + 1024 * 1024 + 512 * 512, 2048, 256);
-  if (getenv("SHOTS")) { char *e = strdup(getenv("SHOTS")); int hh0 = atoi(getenv("SHH")); for (char *t = strtok(e, ","); t; t = strtok(0, ",")) { uint8_t *b = malloc(3000 * hh0), *o = malloc(1000 * hh0); FILE *g = fopen(t, "rb"); if (!g || !fread(b, 1, 3000 * hh0, g)) return 2; fclose(g); for (int k = 0; k < 3; k++) { for (int i = 0; i < 1000 * hh0; i++) o[i] = b[3 * i + k]; SH[NS][k] = tex(o, 1000, hh0); } NS++; free(b); free(o); } }
+  if (getenv("SHOTS")) { char *e = strdup(getenv("SHOTS")); int hh0 = atoi(getenv("SHH")); for (char *t = strtok(e, ","); t; t = strtok(0, ",")) { uint8_t *b = malloc(3600 * hh0), *o = malloc(1200 * hh0); FILE *g = fopen(t, "rb"); if (!g || !fread(b, 1, 3600 * hh0, g)) return 2; fclose(g); for (int k = 0; k < 3; k++) { for (int i = 0; i < 1200 * hh0; i++) o[i] = b[3 * i + k]; SH[NS][k] = tex(o, 1200, hh0); } NS++; free(b); free(o); } }
   int sw = W / 4, sh = H / 4, hw = W / 8, hh = H / 8; float *img = malloc(W * H * 16), *sm = malloc(sw * sh * 4), *sq = malloc(sw * sh * 4), *h1 = malloc(hw * hh * 4), *h2 = malloc(hw * hh * 4); uint8_t *out = malloc(W * H * 3);
   for (int fr = only < 0 ? 0 : only; fr < (only < 0 ? N : only + 1); fr++) {
-    T = fr / (float)N; float s1 = sinf(2 * PI * T), c1 = cosf(2 * PI * T); Phone P[3]; int np = 1; float D = 5, zoom = .84f; int light = 0, wall = 0; float sx = 0, need = .53f, A = W / (float)H, U = fminf(W, H), off = A > 1.3f ? .92f : A > .7f ? .56f : .42f; /* need: the group's width, in heights */ V cA = v3(.03f, .12f, .5f), cB = v3(0, .5f, 1), cG = v3(.15f, .45f, 1); // the advert's blue
+    T = fr / (float)N; float s1 = sinf(2 * PI * T), c1 = cosf(2 * PI * T); Phone P[3]; int np = 1; float D = 5, zoom = .84f; int light = 0, wall = 0, stars = 420; float sx = 0, need = .53f, A = W / (float)H, U = fminf(W, H), off = A > 1.3f ? .92f : A > .7f ? .56f : .42f; /* need: the group's width, in heights */ V cA = v3(.03f, .12f, .5f), cB = v3(0, .5f, 1), cG = v3(.15f, .45f, 1); // the advert's blue
     switch (var == 8 ? 0 : var == 9 ? 7 : var == 10 ? 5 : var == 11 ? 4 : var) {
       case 0: P[0] = place(-27 + 3.5f * s1, 9 + 1.5f * c1, 17 + 1.0f * c1, v3(0, .018f * s1, 0), 1); zoom = .80f; break;                         // tilted, like the picture
       case 1: P[0] = place(4 * s1, 2 * c1, 0, v3(0, .012f * s1, 0), 1); zoom = .84f; sx = 210; break;   // straight on
@@ -134,7 +134,7 @@ int main(int c, char **v) {
       case 3: P[0] = place(-30 + 3 * s1, -47 + 1.5f * c1, 26, v3(0, .02f, 0), 1); D = 2.7f; zoom = 1.03f; sx = 34; need = .88f; break; // lying back
       case 4: np = 3; P[0] = place(3 * s1, 2, 0, v3(0, .012f * s1, .25f), 1); P[1] = place(34 + 2 * s1, 3, -5, v3(-off, .012f * c1, -.75f), .62f); P[2] = place(-34 + 2 * s1, 3, 5, v3(off, -.012f * c1, -.75f), .62f); zoom = .76f; cA = v3(.01f, .15f, .24f); cB = v3(0, .62f, .78f); cG = v3(.06f, .60f, .82f); sx = 168; need = A > 1.3f ? 1.17f : A > .7f ? .86f : .74f; break; // three
       case 5: light = 1; P[0] = place(27 - 3.5f * s1, 9 + 1.5f * c1, -16 - 1.0f * c1, v3(0, .018f * s1, 0), 1); zoom = .80f; sx = 112; break; // brand cyan
-      case 6: P[0] = place(-34 + 3 * s1, 24 + 2 * c1, 36 + 1.2f * c1, v3(0, .012f * s1, 0), 1); D = 3; zoom = .82f; cA = v3(.12f, .13f, .15f); cB = v3(.5f, .57f, .62f); cG = v3(.30f, .38f, .45f); sx = 182; need = .67f; break; // wide, silver smoke
+      case 6: P[0] = place(0, 0, 0, v3(0, 0, 0), 1); stars = 0; zoom = .84f; cA = v3(.03f, .74f, .95f); cB = v3(.10f, 1.5f, 1.8f); cG = v3(.03f, .62f, .80f); sx = 182; need = .4f; break; // cyan smoke only: head on, still, no stars
       default: np = 2; P[0] = place(-24 + 3 * s1, 6, 10, v3(-.44f, -.02f + .014f * s1, .2f), 1); P[1] = place(180 + 26 + 3 * s1, 6, 12, v3(.46f, .04f - .014f * s1, -.25f), .95f); zoom = .74f; sx = 105; need = .88f; if (A < .7f) { need = .62f; P[0].pos.x = -.17f; P[0].pos.y += .36f; P[1].pos.x = .17f; P[1].pos.y -= .38f; } break; } // front and back
     if (var > 7) { wall = var == 10 ? 2 : var == 9 ? 3 : 1; light = wall != 2; cG = v3(.06f, .60f, .82f); } // the PnL cards' faces: 1 dark on cyan, 2 cyan on night, 3 white on cyan
     zoom *= fminf(1, .90f * A / need);
@@ -154,7 +154,7 @@ int main(int c, char **v) {
     int bu = U / 8 * 16 / 9; blur(h1, hw, hh, bu / 60); blur(h2, hw, hh, bu / 11);
     #pragma omp parallel for schedule(dynamic, 4)
     for (int y = 0; y < sh; y++) for (int x = 0; x < sw; x++) if (!wall) smoke((x + .5f) * 4 / U * 1.8f + sx, (H - (y + .5f) * 4) / U * 1.8f, sm + y * sw + x, sq + y * sw + x);
-    for (int i = 0; i < (light || wall ? 0 : 420); i++) { // the advert's drifting stars, on closed paths
+    for (int i = 0; i < (light || wall ? 0 : stars); i++) { // the advert's drifting stars, on closed paths
       #define RN(k) ((hs(i, k, 77) & 0xffff) / 65536.f)
       float dep = 3 + 8 * RN(3), cx = (RN(1) * 1.1f - .05f) * W + sinf(2 * PI * (T + RN(4))) * .035f * U / dep * 4, cy = (RN(2) * 1.1f - .05f) * H + cosf(2 * PI * (T + RN(5))) * .03f * U / dep * 4, rad = (.012f + RN(6) * .03f) * U / dep * .8f, am = 1.1f * ss(11, 8, dep) * (.8f + .2f * sinf(2 * PI * (T * 2 + RN(7)))); if (rad < 1.2f) rad = 1.2f;
       V k = RN(8) < .45f ? v3(.35f, .75f, 1) : RN(8) < .8f ? v3(.6f, .85f, 1) : v3(1, 1, 1);
@@ -171,7 +171,7 @@ int main(int c, char **v) {
       else if (!light) { col = add(v3(.006f, .008f, .02f), add(mul(cA, s1a * .38f), mul(cB, s2a * .22f))); col = add(col, mul(cG, expf(-d2 * 7) * .30f + a2 * .08f + a1 * a1 * .05f)); col = mul(col, vig); }
       else { col = mix(hex(0x0aa3c4), hex(0x22e4ff), clampf(expf(-d2 * 2.2f) + .15f, 0, 1)); col = mix(col, v3(1, 1, 1), s1a * .62f); col = mul(col, 1 - .45f * clampf(at(h1, hw, hh, hx - U / 8 * .02f, hy - U / 8 * .03f), 0, 1) - .15f * a2); }
       float *q = img + 4 * (y * W + x); float a = q[3]; col = add(mul(col, 1 - a), v3(q[0], q[1], q[2]));
-      float *C = &col.x, di = (hs(x, y, 9) & 0xffff) / 65536.f; uint8_t *p = out + 3 * (y * W + x); for (int k = 0; k < 3; k++) { float z = C[k]; if (z > .8f) z = .8f + .2f * (1 - expf(-(z - .8f) / .2f)); p[k] = clampf(srgb(z < 0 ? 0 : z) * 255 + di, 0, 255); } }
+      float *C = &col.x, di = (hs(x, y, 9) & 0xffff) / 65536.f; uint8_t *p = out + 3 * (y * W + x); for (int k = 0; k < 3; k++) { float z = C[k]; if (z > .98f) z = .98f + .02f * (1 - expf(-(z - .98f) / .02f)); p[k] = clampf(srgb(z < 0 ? 0 : z) * 255 + di, 0, 255); } }
     if (getenv("ALPHA")) { FILE *g = fopen(getenv("ALPHA"), "wb"); for (int i = 0; i < W * H; i++) fputc(clampf(img[4 * i + 3], 0, 1) * 255, g); fclose(g); }
     fwrite(out, 1, W * H * 3, stdout); fflush(stdout); }
   return 0; }
