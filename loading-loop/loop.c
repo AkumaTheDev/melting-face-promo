@@ -78,6 +78,11 @@ static Phone place(float yaw, float pitch, float roll, V pos, float dim) { // ro
   float a = yaw * PI / 180, b = pitch * PI / 180, c = roll * PI / 180, ca = cosf(a), sa = sinf(a), cb = cosf(b), sb = sinf(b), cc = cosf(c), sc = sinf(c); Phone p; p.pos = pos; p.dim = dim;
   V y0 = v3(ca, 0, sa), y1 = v3(0, 1, 0), y2 = v3(-sa, 0, ca), q1 = add(mul(y1, cb), mul(y2, -sb)), q2 = add(mul(y1, sb), mul(y2, cb));
   p.r0 = add(mul(y0, cc), mul(q1, sc)); p.r1 = add(mul(y0, -sc), mul(q1, cc)); p.r2 = q2; return p; }
+static Tex TB; static float RELIEF = 1; // the logo's height map; 1 raised, -1 engraved
+#define KEY norm(v3(-.55f, .62f, .56f))
+#define RELW 6.5f
+static inline float relief(float u, float v) { return bil(&TB, 0, (u * 1024 + 64) / 1152, (v * 1024 + 64) / 1152); }
+static inline V backglass(const Phone *ph, V d, V n, V wr, float fr) { return add(v3(.010f, .030f, .038f), mul(env(wr), .055f + .6f * fr)); }
 static int trace(const Phone *ph, V o, V d, float *tb, V *col) {
   V lo = toL(ph, add(o, mul(ph->pos, -1))), ld = toL(ph, d); float t0 = 0, t1 = *tb; const float B[3] = {HW + .012f, HH + .003f, HZ + .034f}; float *O = &lo.x, *D = &ld.x;
   for (int k = 0; k < 3; k++) { float iv = 1 / (fabsf(D[k]) < 1e-9f ? 1e-9f : D[k]), a = (-B[k] - O[k]) * iv, b = (B[k] - O[k]) * iv; if (a > b) { float s = a; a = b; b = s; } if (a > t0) t0 = a; if (b < t1) t1 = b; } if (t0 > t1) return 0;
@@ -89,7 +94,12 @@ static int trace(const Phone *ph, V o, V d, float *tb, V *col) {
     float k = clampf((in - BZ) / aa + .5f, 0, 1); if (k > 0) c = mix(c, screen((p.x + HW - BZ) * s, (HH - BZ - p.y) * s, W, H), k);
     c = add(c, mul(env(wr), .012f + .5f * fr)); }
   else if (n.z < -.97f && in > RE - .002f && p.z > -HZ - .004f) { // back: satin glass with the face on it
-    float a = samp(&TL, -p.x / .34f + .5f, -(p.y + .04f) / .34f + .5f, 1.2f); V e2 = env(wr); c = add(mul(v3(.010f, .030f, .038f), 1), mul(e2, .055f + .6f * fr)); c = mix(c, add(mul(e2, .5f), v3(.30f, .62f, .70f)), a); }
+    c = backglass(ph, d, n, wr, fr); float u = -p.x / .34f + .5f, v = -(p.y + .04f) / .34f + .5f; // the melting face: the phone's own colour, shaped by light alone
+    if (u > -.05f && v > -.05f && u < 1.05f && v < 1.05f) { const float q = 3 / 1024.f; float hx = (relief(u - q, v) - relief(u + q, v)) * RELW, hy = (relief(u, v - q) - relief(u, v + q)) * RELW, g = hypotf(hx, hy);
+      V l = toL(ph, KEY); float lx = -l.x, ly = -l.y, ll = hypotf(lx, ly) + 1e-4f, sh = RELIEF * (relief(u + .030f * lx / ll, v + .030f * ly / ll) - relief(u, v)); // the soft shadow the step throws
+      if (g > .004f) { V m = norm(v3(n.x - RELIEF * hx, n.y - RELIEF * hy, n.z)), wm = toW(ph, m), r2 = add(d, mul(wm, -2 * dot(d, wm))); float b = clampf(g * 1.6f, 0, 1), di = dot(wm, KEY) - dot(wn, KEY);
+        V lit = add(mul(v3(.010f, .030f, .038f), clampf(1 + 1.9f * di, .12f, 3)), mul(env(r2), .20f + .6f * fr)); lit = add(lit, mul(v3(.20f, .27f, .30f), .75f * ss(.05f, .75f, di))); c = mix(c, lit, b); }
+      c = mul(c, 1 - .72f * clampf(sh, 0, 1)); } }
   else { V base = v3(.40f, .42f, .45f); float rough = 1; int lens = 0;
     if (p.z < -HZ - .004f) { for (int i = 0; i < 3; i++) { float r = hypotf(p.x - LENS[i][0], p.y - LENS[i][1]); if (r < .056f && n.z < -.9f) { lens = 1; c = add(v3(.002f, .003f, .006f), mul(env(wr), .05f + .7f * fr)); if (r > .043f) c = mul(env(wr), .35f); else if (r < .021f) c = add(c, mul(v3(.01f, .03f, .07f), ss(.021f, .004f, r))); } } base = v3(.16f, .20f, .22f); }
     if (!lens) { V a = env(wr), b = env(wn); c = had(base, add(mul(a, .85f), mul(b, .35f * rough))); c = add(c, mul(a, .25f * fr));
@@ -118,7 +128,7 @@ static float at(const float *a, int w, int h, float x, float y) { x = clampf(x, 
 
 int main(int c, char **v) {
   int var = atoi(v[1]), W = atoi(v[2]), H = atoi(v[3]), N = atoi(v[4]), only = c > 6 ? atoi(v[6]) : -1; for (int i = 0; i < 256; i++) { float x = i / 255.f; LIN[i] = x <= .04045f ? x / 12.92f : powf((x + .055f) / 1.055f, 2.4f); }
-  uint8_t *tb = malloc(1024 * 1024 + 512 * 512 + 2048 * 256); FILE *f = fopen(v[5], "rb"); if (!f || !fread(tb, 1, 1024 * 1024 + 512 * 512 + 2048 * 256, f)) return 1; fclose(f); TL = tex(tb, 1024, 1024); TG = tex(tb + 1024 * 1024, 512, 512); TS = tex(tb + 1024 * 1024 + 512 * 512, 2048, 256);
+  uint8_t *tb = malloc(1024 * 1024 + 512 * 512 + 2048 * 256); FILE *f = fopen(v[5], "rb"); if (!f || !fread(tb, 1, 1024 * 1024 + 512 * 512 + 2048 * 256, f)) return 1; fclose(f); TL = tex(tb, 1024, 1024); TG = tex(tb + 1024 * 1024, 512, 512); { uint8_t *pd = calloc(1152 * 1152, 1); for (int y = 0; y < 1024; y++) memcpy(pd + (y + 64) * 1152 + 64, tb + y * 1024, 1024); TB = tex(pd, 1152, 1152); free(pd); blur(TB.m[0], 1152, 1152, 8); } if (getenv("RELIEF")) RELIEF = atof(getenv("RELIEF")); TS = tex(tb + 1024 * 1024 + 512 * 512, 2048, 256);
   int sw = W / 4, sh = H / 4, hw = W / 8, hh = H / 8; float *img = malloc(W * H * 16), *sm = malloc(sw * sh * 4), *sq = malloc(sw * sh * 4), *h1 = malloc(hw * hh * 4), *h2 = malloc(hw * hh * 4); uint8_t *out = malloc(W * H * 3);
   for (int fr = only < 0 ? 0 : only; fr < (only < 0 ? N : only + 1); fr++) {
     T = fr / (float)N; float s1 = sinf(2 * PI * T), c1 = cosf(2 * PI * T); Phone P[3]; int np = 1; float D = 5, zoom = .84f; int light = 0, wall = 0, stars = 420; float sx = 0, need = .53f, A = W / (float)H, U = fminf(W, H), off = A > 1.3f ? .92f : A > .7f ? .56f : .42f; /* need: the group's width, in heights */ V cA = v3(.03f, .12f, .5f), cB = v3(0, .5f, 1), cG = v3(.15f, .45f, 1); // the advert's blue
