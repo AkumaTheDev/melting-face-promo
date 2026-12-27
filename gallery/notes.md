@@ -1,6 +1,23 @@
 Profile pictures (4000x4000), cover photos (6000x2000) and launch adverts (max 20 s).
 
-## Loading screen, widescreen 4K (8)
+## New: schizod.io/mm social images (6)
+
+<table>
+<tr>
+<td align="center" valign="top"><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-mm-buy-sell-swap-2160x2160.png"><img src="https://raw.githubusercontent.com/AkumaTheDev/melting-face-promo/main/gallery/thumbs/MeltingFace-social-mm-buy-sell-swap.jpg" width="165"></a><br><sub><b>social-mm-buy-sell-swap</b><br><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-mm-buy-sell-swap-2160x2160.png">2160x2160</a></sub></td>
+<td align="center" valign="top"><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-mm-every-coin-2160x2160.png"><img src="https://raw.githubusercontent.com/AkumaTheDev/melting-face-promo/main/gallery/thumbs/MeltingFace-social-mm-every-coin.jpg" width="165"></a><br><sub><b>social-mm-every-coin</b><br><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-mm-every-coin-2160x2160.png">2160x2160</a></sub></td>
+</tr>
+<tr>
+<td align="center" valign="top"><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-mm-swap-anything-2160x2160.png"><img src="https://raw.githubusercontent.com/AkumaTheDev/melting-face-promo/main/gallery/thumbs/MeltingFace-social-mm-swap-anything.jpg" width="165"></a><br><sub><b>social-mm-swap-anything</b><br><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-mm-swap-anything-2160x2160.png">2160x2160</a></sub></td>
+<td align="center" valign="top"><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-mm-top-traders-2160x2160.png"><img src="https://raw.githubusercontent.com/AkumaTheDev/melting-face-promo/main/gallery/thumbs/MeltingFace-social-mm-top-traders.jpg" width="165"></a><br><sub><b>social-mm-top-traders</b><br><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-mm-top-traders-2160x2160.png">2160x2160</a></sub></td>
+</tr>
+<tr>
+<td align="center" valign="top"><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-mm-trade-2160x2160.png"><img src="https://raw.githubusercontent.com/AkumaTheDev/melting-face-promo/main/gallery/thumbs/MeltingFace-social-mm-trade.jpg" width="165"></a><br><sub><b>social-mm-trade</b><br><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-mm-trade-2160x2160.png">2160x2160</a></sub></td>
+<td align="center" valign="top"><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-mm-whale-alerts-2160x2160.png"><img src="https://raw.githubusercontent.com/AkumaTheDev/melting-face-promo/main/gallery/thumbs/MeltingFace-social-mm-whale-alerts.jpg" width="165"></a><br><sub><b>social-mm-whale-alerts</b><br><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-mm-whale-alerts-2160x2160.png">2160x2160</a></sub></td>
+</tr>
+</table>
+
+## Loading screen, widescreen 4K (9)
 
 <table>
 <tr>
@@ -18,6 +35,9 @@ Profile pictures (4000x4000), cover photos (6000x2000) and launch adverts (max 2
 <tr>
 <td align="center" valign="top"><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-loading-7-silver-smoke-4K.mp4"><img src="https://raw.githubusercontent.com/AkumaTheDev/melting-face-promo/main/gallery/thumbs/MeltingFace-loading-7-silver-smoke.jpg" width="165"></a><br><sub><b>loading-7-silver-smoke</b><br><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-loading-7-silver-smoke-4K.gif">4K gif</a> · <a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-loading-7-silver-smoke-4K.mp4">4K mp4</a></sub></td>
 <td align="center" valign="top"><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-loading-8-front-and-back-4K.mp4"><img src="https://raw.githubusercontent.com/AkumaTheDev/melting-face-promo/main/gallery/thumbs/MeltingFace-loading-8-front-and-back.jpg" width="165"></a><br><sub><b>loading-8-front-and-back</b><br><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-loading-8-front-and-back-4K.gif">4K gif</a> · <a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-loading-8-front-and-back-4K.mp4">4K mp4</a></sub></td>
+</tr>
+<tr>
+<td align="center" valign="top"><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-loading-9-wallpaper-cyan-4K.mp4"><img src="https://raw.githubusercontent.com/AkumaTheDev/melting-face-promo/main/gallery/thumbs/MeltingFace-loading-9-wallpaper-cyan.jpg" width="165"></a><br><sub><b>loading-9-wallpaper-cyan</b><br><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-loading-9-wallpaper-cyan-4K.gif">4K gif</a> · <a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-loading-9-wallpaper-cyan-4K.mp4">4K mp4</a></sub></td>
 </tr>
 </table>
 
@@ -65,7 +85,7 @@ Profile pictures (4000x4000), cover photos (6000x2000) and launch adverts (max 2
 </tr>
 </table>
 
-## Social images (22)
+## Social images (16)
 
 <table>
 <tr>
@@ -91,16 +111,6 @@ Profile pictures (4000x4000), cover photos (6000x2000) and launch adverts (max 2
 <tr>
 <td align="center" valign="top"><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-market-mosaic-2160x2160.png"><img src="https://raw.githubusercontent.com/AkumaTheDev/melting-face-promo/main/gallery/thumbs/MeltingFace-social-market-mosaic.jpg" width="110"></a><br><sub><b>social-market-mosaic</b><br><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-market-mosaic-2160x2160.png">2160x2160</a></sub></td>
 <td align="center" valign="top"><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-market-traits-2160x2160.png"><img src="https://raw.githubusercontent.com/AkumaTheDev/melting-face-promo/main/gallery/thumbs/MeltingFace-social-market-traits.jpg" width="110"></a><br><sub><b>social-market-traits</b><br><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-market-traits-2160x2160.png">2160x2160</a></sub></td>
-<td align="center" valign="top"><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-mm-buy-sell-swap-2160x2160.png"><img src="https://raw.githubusercontent.com/AkumaTheDev/melting-face-promo/main/gallery/thumbs/MeltingFace-social-mm-buy-sell-swap.jpg" width="110"></a><br><sub><b>social-mm-buy-sell-swap</b><br><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-mm-buy-sell-swap-2160x2160.png">2160x2160</a></sub></td>
-</tr>
-<tr>
-<td align="center" valign="top"><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-mm-every-coin-2160x2160.png"><img src="https://raw.githubusercontent.com/AkumaTheDev/melting-face-promo/main/gallery/thumbs/MeltingFace-social-mm-every-coin.jpg" width="110"></a><br><sub><b>social-mm-every-coin</b><br><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-mm-every-coin-2160x2160.png">2160x2160</a></sub></td>
-<td align="center" valign="top"><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-mm-swap-anything-2160x2160.png"><img src="https://raw.githubusercontent.com/AkumaTheDev/melting-face-promo/main/gallery/thumbs/MeltingFace-social-mm-swap-anything.jpg" width="110"></a><br><sub><b>social-mm-swap-anything</b><br><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-mm-swap-anything-2160x2160.png">2160x2160</a></sub></td>
-<td align="center" valign="top"><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-mm-top-traders-2160x2160.png"><img src="https://raw.githubusercontent.com/AkumaTheDev/melting-face-promo/main/gallery/thumbs/MeltingFace-social-mm-top-traders.jpg" width="110"></a><br><sub><b>social-mm-top-traders</b><br><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-mm-top-traders-2160x2160.png">2160x2160</a></sub></td>
-</tr>
-<tr>
-<td align="center" valign="top"><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-mm-trade-2160x2160.png"><img src="https://raw.githubusercontent.com/AkumaTheDev/melting-face-promo/main/gallery/thumbs/MeltingFace-social-mm-trade.jpg" width="110"></a><br><sub><b>social-mm-trade</b><br><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-mm-trade-2160x2160.png">2160x2160</a></sub></td>
-<td align="center" valign="top"><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-mm-whale-alerts-2160x2160.png"><img src="https://raw.githubusercontent.com/AkumaTheDev/melting-face-promo/main/gallery/thumbs/MeltingFace-social-mm-whale-alerts.jpg" width="110"></a><br><sub><b>social-mm-whale-alerts</b><br><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-mm-whale-alerts-2160x2160.png">2160x2160</a></sub></td>
 <td align="center" valign="top"><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social.png"><img src="https://raw.githubusercontent.com/AkumaTheDev/melting-face-promo/main/gallery/thumbs/MeltingFace-social.jpg" width="110"></a><br><sub><b>social</b><br><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social.png">full</a></sub></td>
 </tr>
 <tr>
