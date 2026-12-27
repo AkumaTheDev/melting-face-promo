@@ -17,7 +17,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 THUMBS = os.path.join(HERE, 'thumbs')
 RAW = f'https://raw.githubusercontent.com/{REPO}/main/gallery/thumbs/'
 INTROS = {
-    'brand-2026-12-19': 'Profile pictures (4000x4000), cover photos (6000x2000) and launch adverts (max 20 s).',
+    'cyan-2026-12-27': 'Social images for the whole schizod.io/mm app on solid cyan with the giant melting face. '
+                       'Each one comes as a square (2160x2160) and a 4:5 post (2160x2700): tap the size you want.',
+    'brand-2026-12-19': '**[NEW: the big solid cyan set, square and 4:5](https://github.com/AkumaTheDev/melting-face-promo/releases/tag/cyan-2026-12-27)**\n\nProfile pictures (4000x4000), cover photos (6000x2000) and launch adverts (max 20 s).',
     'screen-captures': 'Real screens of the live site, captured at phone size (500 CSS px wide, 2x or 3x). '
                        'Reuse these for adverts and images instead of capturing again; the list is captures/INDEX.md.',
 }
@@ -25,6 +27,7 @@ INTRO = INTROS.get(TAG, '')
 
 # (title, test on file name, columns, shown width): sized for a phone (~360 px wide)
 SECTIONS = [
+    ('Solid cyan posts', lambda n: n.startswith('MeltingFace-cyan-'), 3, 110),
     ('New: social images on cyan, real screens', lambda n: '-social-cyan-' in n, 2, 165),
     ('New: loading screen, still phone, cyan smoke', lambda n: '-7-cyan-smoke' in n, 2, 165),
     ('New: schizod.io/mm social images', lambda n: '-social-mm-' in n, 2, 165),
