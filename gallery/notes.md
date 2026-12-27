@@ -1,14 +1,18 @@
 Profile pictures (4000x4000), cover photos (6000x2000) and launch adverts (max 20 s).
 
-## New: social images on cyan, real screens (4)
+## New: social images on cyan, real screens (6)
 
 <table>
 <tr>
+<td align="center" valign="top"><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-cyan-buy-sell-swap-2160x2160.png"><img src="https://raw.githubusercontent.com/AkumaTheDev/melting-face-promo/main/gallery/thumbs/MeltingFace-social-cyan-buy-sell-swap.jpg" width="165"></a><br><sub><b>social-cyan-buy-sell-swap</b><br><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-cyan-buy-sell-swap-2160x2160.png">2160x2160</a></sub></td>
 <td align="center" valign="top"><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-cyan-every-coin-2160x2160.png"><img src="https://raw.githubusercontent.com/AkumaTheDev/melting-face-promo/main/gallery/thumbs/MeltingFace-social-cyan-every-coin.jpg" width="165"></a><br><sub><b>social-cyan-every-coin</b><br><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-cyan-every-coin-2160x2160.png">2160x2160</a></sub></td>
-<td align="center" valign="top"><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-cyan-swap-anything-2160x2160.png"><img src="https://raw.githubusercontent.com/AkumaTheDev/melting-face-promo/main/gallery/thumbs/MeltingFace-social-cyan-swap-anything.jpg" width="165"></a><br><sub><b>social-cyan-swap-anything</b><br><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-cyan-swap-anything-2160x2160.png">2160x2160</a></sub></td>
 </tr>
 <tr>
+<td align="center" valign="top"><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-cyan-swap-anything-2160x2160.png"><img src="https://raw.githubusercontent.com/AkumaTheDev/melting-face-promo/main/gallery/thumbs/MeltingFace-social-cyan-swap-anything.jpg" width="165"></a><br><sub><b>social-cyan-swap-anything</b><br><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-cyan-swap-anything-2160x2160.png">2160x2160</a></sub></td>
 <td align="center" valign="top"><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-cyan-top-traders-2160x2160.png"><img src="https://raw.githubusercontent.com/AkumaTheDev/melting-face-promo/main/gallery/thumbs/MeltingFace-social-cyan-top-traders.jpg" width="165"></a><br><sub><b>social-cyan-top-traders</b><br><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-cyan-top-traders-2160x2160.png">2160x2160</a></sub></td>
+</tr>
+<tr>
+<td align="center" valign="top"><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-cyan-trade-2160x2160.png"><img src="https://raw.githubusercontent.com/AkumaTheDev/melting-face-promo/main/gallery/thumbs/MeltingFace-social-cyan-trade.jpg" width="165"></a><br><sub><b>social-cyan-trade</b><br><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-cyan-trade-2160x2160.png">2160x2160</a></sub></td>
 <td align="center" valign="top"><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-cyan-whale-alerts-2160x2160.png"><img src="https://raw.githubusercontent.com/AkumaTheDev/melting-face-promo/main/gallery/thumbs/MeltingFace-social-cyan-whale-alerts.jpg" width="165"></a><br><sub><b>social-cyan-whale-alerts</b><br><a href="https://github.com/AkumaTheDev/melting-face-promo/releases/download/brand-2026-12-19/MeltingFace-social-cyan-whale-alerts-2160x2160.png">2160x2160</a></sub></td>
 </tr>
 </table>
